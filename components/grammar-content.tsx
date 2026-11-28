@@ -122,7 +122,7 @@ export function GrammarContent() {
             Back to list
           </Button>
         </div>
-        <ReviewSession deck="grammar" />
+        <ReviewSession deck="grammar" level={level} />
       </div>
     );
   }

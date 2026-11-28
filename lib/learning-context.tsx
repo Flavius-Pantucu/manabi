@@ -25,6 +25,8 @@ export interface LearningState {
   activityLog: ActivityEntry[];
   showFurigana: boolean;
   autoPlayAudio: boolean;
+  polyglotBridge: boolean;
+  completedUnits: Record<string, number>;
   dailyGoal: number;
   learnedToday: number;
   lastActivityDate: string | null;
@@ -47,6 +49,13 @@ interface LearningContextValue extends LearningState {
   addQuizScore: (quizId: string, quizTitle: string, score: number) => void;
   toggleFurigana: () => void;
   toggleAutoPlay: () => void;
+  togglePolyglotBridge: () => void;
+  completeUnit: (unitKey: string, label: string) => void;
+  recordStudyEvent: (opts: {
+    action: string;
+    category: ActivityEntry["category"];
+    countDaily?: boolean;
+  }) => void;
   setDailyGoal: (goal: number) => void;
 }
 
@@ -69,6 +78,11 @@ export function LearningProvider({ children }: { children: ReactNode }) {
     activityLog: Array.isArray(rawState?.activityLog) ? rawState.activityLog : [],
     showFurigana: rawState?.showFurigana ?? true,
     autoPlayAudio: rawState?.autoPlayAudio ?? false,
+    polyglotBridge: rawState?.polyglotBridge ?? false,
+    completedUnits:
+      rawState?.completedUnits && typeof rawState.completedUnits === "object"
+        ? rawState.completedUnits
+        : {},
     dailyGoal: rawState?.dailyGoal ?? 5,
     learnedToday: rawState?.learnedToday ?? 0,
     lastActivityDate: rawState?.lastActivityDate ?? null,
@@ -163,6 +177,43 @@ export function LearningProvider({ children }: { children: ReactNode }) {
     () => dispatch(actions.toggleAutoPlay()),
     [dispatch],
   );
+  const togglePolyglotBridge = useCallback(
+    () => dispatch(actions.togglePolyglotBridge()),
+    [dispatch],
+  );
+  const completeUnit = useCallback(
+    (unitKey: string, label: string) => {
+      dispatch(actions.completeUnit(unitKey));
+      dispatch(actions.completeLesson());
+      dispatch(actions.updateDailyProgress());
+      dispatch(actions.addActivity({ action: `Completed ${label}`, category: "General" }));
+      triggerSuccess();
+      if (state.learnedToday + 1 >= state.dailyGoal) {
+        setTimeout(triggerSakura, 500);
+      }
+    },
+    [dispatch, state.learnedToday, state.dailyGoal],
+  );
+  const recordStudyEvent = useCallback(
+    ({
+      action,
+      category,
+      countDaily = true,
+    }: {
+      action: string;
+      category: ActivityEntry["category"];
+      countDaily?: boolean;
+    }) => {
+      dispatch(actions.addActivity({ action, category }));
+      if (countDaily) {
+        dispatch(actions.updateDailyProgress());
+        if (state.learnedToday + 1 === state.dailyGoal) {
+          setTimeout(triggerSakura, 500);
+        }
+      }
+    },
+    [dispatch, state.learnedToday, state.dailyGoal],
+  );
   const setDailyGoal = useCallback(
     (goal: number) => dispatch(actions.setDailyGoal(goal)),
     [dispatch],
@@ -182,6 +233,9 @@ export function LearningProvider({ children }: { children: ReactNode }) {
         addQuizScore,
         toggleFurigana,
         toggleAutoPlay,
+        togglePolyglotBridge,
+        completeUnit,
+        recordStudyEvent,
         setDailyGoal,
       }}
     >

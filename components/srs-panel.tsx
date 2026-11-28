@@ -8,13 +8,14 @@ import { Card, CardContent } from "@/components/ui/card";
 import { useSrs } from "@/hooks/use-srs";
 import { nextStep, kanaProgress } from "@/lib/srs/curriculum";
 import { useLanguage } from "@/lib/language-context";
+import { cardMatchesLanguage } from "@/lib/language-utils";
 
 /**
  * The daily call to action.
  *
  * A dashboard full of counters does not tell a learner what to do next. This
  * answers exactly one question — study what, right now — and routes a complete
- * beginner to kana rather than dropping them into N5 kanji.
+ * beginner to kana (for Japanese) or Unit 1 (for all other languages).
  */
 export function SrsPanel() {
   const { language } = useLanguage();
@@ -27,10 +28,12 @@ export function SrsPanel() {
   }
 
   const s = stats();
-  const step = nextStep(state, items);
+  const step = nextStep(state, items, language);
   const kana = kanaProgress(state, items);
   const due = s.dueLearning + s.dueReview;
-  const nothingStarted = Object.keys(state.cards).length === 0;
+  const nothingStarted = !Object.keys(state.cards).some((id) =>
+    cardMatchesLanguage(id, language),
+  );
 
   // When nothing is started yet, omit the generic starter prompt.
   if (nothingStarted) {

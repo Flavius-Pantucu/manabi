@@ -207,7 +207,7 @@ export function PlacementDialog({
   };
 
   const handleApply = () => {
-    dispatch(setSrsSettings({ levels: result.levels }));
+    dispatch(setSrsSettings({ levels: result.levels, language }));
     try {
       localStorage.setItem(`manabi.placement.${language}`, result.target);
     } catch {

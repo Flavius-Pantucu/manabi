@@ -5,12 +5,13 @@ import {
 } from "react";
 import { useAppSelector } from "@/lib/store/hooks";
 import { loadLevels, loadManifest } from "./loader";
-import type { ContentManifest, Level, LevelContent } from "./types";
+import type { ContentManifest, Language, Level, LevelContent } from "./types";
 import { LEVELS } from "./types";
 import { useLanguage } from "@/lib/language-context";
 import {
   buildItems, indexItems, kanaDeckItems, type ReviewItem,
 } from "@/lib/srs/decks";
+import { cardMatchesLanguage, getSrsSettingsForLang } from "@/lib/language-utils";
 
 /**
  * Loads the JLPT levels the learner has switched on, and exposes the cards
@@ -44,27 +45,41 @@ const KANA_ONLY = kanaDeckItems();
 
 export function ContentProvider({ children }: { children: ReactNode }) {
   const { language } = useLanguage();
-  const settingsLevels = useAppSelector((s) => s.srs?.settings?.levels);
-  const cards = useAppSelector((s) => s.srs?.cards);
+  const srsState = useAppSelector((s) => s.srs);
+  const cards = srsState?.cards;
+  const settingsLevels = useMemo(
+    () =>
+      srsState
+        ? getSrsSettingsForLang(srsState, language).levels
+        : (["N5"] as Level[]),
+    [srsState, language],
+  );
 
-  const [loaded, setLoaded] = useState<LevelContent[]>([]);
-  const [manifest, setManifest] = useState<ContentManifest | null>(null);
+  // Pair loaded content with the language it was fetched for so switching
+  // languages never exposes the previous language's words while fetching.
+  const [loadedState, setLoadedState] = useState<{
+    lang: Language | null;
+    levels: LevelContent[];
+  }>({ lang: null, levels: [] });
+  const [manifestState, setManifestState] = useState<{
+    lang: Language | null;
+    manifest: ContentManifest | null;
+  }>({ lang: null, manifest: null });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [extra, setExtra] = useState<Level[]>([]);
+  const [extra, setExtra] = useState<Partial<Record<Language, Level[]>>>({});
 
-  // Which levels must be present: the chosen scope, plus any level the learner
-  // already has cards in, plus anything a page explicitly asked for.
+  // Which levels must be present: the chosen scope for THIS language, plus any
+  // level the learner already has cards in for THIS language, plus page extras.
   const wanted = useMemo(() => {
-    const set = new Set<Level>((settingsLevels as Level[]) ?? ["N5"]);
-    for (const l of extra) set.add(l);
+    const set = new Set<Level>(settingsLevels);
+    for (const l of extra[language] ?? []) set.add(l);
     for (const id of Object.keys(cards ?? {})) {
-      // card ids don't carry a level, so fall back to loading everything the
-      // learner could plausibly have started once they have any non-kana card
+      if (!cardMatchesLanguage(id, language)) continue;
       if (!id.startsWith("kana:")) { LEVELS.forEach((l) => set.add(l)); break; }
     }
     return LEVELS.filter((l) => set.has(l));
-  }, [settingsLevels, extra, cards]);
+  }, [settingsLevels, extra, cards, language]);
 
   const key = `${language}:${wanted.join(",")}`;
 
@@ -75,8 +90,8 @@ export function ContentProvider({ children }: { children: ReactNode }) {
     Promise.all([loadLevels(wanted, language), loadManifest(language).catch(() => null)])
       .then(([levels, m]) => {
         if (!alive) return;
-        setLoaded(levels);
-        if (m) setManifest(m);
+        setLoadedState({ lang: language, levels });
+        setManifestState({ lang: language, manifest: m });
         setLoading(false);
       })
       .catch((e) => {
@@ -89,26 +104,30 @@ export function ContentProvider({ children }: { children: ReactNode }) {
   }, [key]);
 
   const value = useMemo<ContentValue>(() => {
-    const items = loaded.length
-      ? buildItems(loaded, language)
+    const activeLoaded = loadedState.lang === language ? loadedState.levels : [];
+    const activeManifest = manifestState.lang === language ? manifestState.manifest : null;
+    const items = activeLoaded.length
+      ? buildItems(activeLoaded, language)
       : language === "ja"
         ? KANA_ONLY
         : [];
     return {
       items,
       byId: indexItems(items),
-      levels: loaded,
-      manifest,
-      ready: loaded.length > 0,
-      loading,
+      levels: activeLoaded,
+      manifest: activeManifest,
+      ready: activeLoaded.length > 0,
+      loading: loading || loadedState.lang !== language,
       error,
       request: (ls: Level[]) =>
         setExtra((prev) => {
-          const next = [...new Set([...prev, ...ls])];
-          return next.length === prev.length ? prev : next;
+          const cur = prev[language] ?? [];
+          const next = [...new Set([...cur, ...ls])];
+          if (next.length === cur.length) return prev;
+          return { ...prev, [language]: next };
         }),
     };
-  }, [loaded, manifest, loading, error, language]);
+  }, [loadedState, manifestState, loading, error, language]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

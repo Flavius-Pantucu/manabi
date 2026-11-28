@@ -22,7 +22,8 @@ import { DECKS } from "@/lib/srs/decks";
 import {
   buildBackup, downloadBackup, parseBackup, mergeBackup,
 } from "@/lib/srs/backup";
-import { LEVELS, LEVEL_BLURB, levelProgress, kanaProgress } from "@/lib/srs/curriculum";
+import { LEVELS, LEVEL_BLURB, CEFR_BLURB, levelProgress, kanaProgress } from "@/lib/srs/curriculum";
+import { cardMatchesLanguage, LANGUAGE_META } from "@/lib/language-utils";
 
 function Stat({
   value, label, sub, tone = "text-foreground",
@@ -41,7 +42,7 @@ function Stat({
 export function ProgressContent() {
   const dispatch = useAppDispatch();
   const srsState = useAppSelector((s) => s.srs);
-  const { state, items, contentLoading, stats, forecast, maturity, retention, leeches, reset, updateSettings, toggleDeckEnabled, toggleLevelEnabled } = useSrs();
+  const { state, langSettings, items, contentLoading, stats, forecast, maturity, retention, leeches, reset, updateSettings, toggleDeckEnabled, toggleLevelEnabled } = useSrs();
   const learning = useLearning();
   const { language, formatLevel } = useLanguage();
   const learningState = useAppSelector((s) => s.learning);
@@ -55,17 +56,26 @@ export function ProgressContent() {
     if (!mounted) return null;
     const ret = retention(30);
     const activity = (() => {
+      const byDay = new Map<string, { reviews: number; correct: number }>();
+      for (const entry of state.log) {
+        if (!cardMatchesLanguage(entry.id, language)) continue;
+        const dk = new Date(entry.at).toISOString().slice(0, 10);
+        const cur = byDay.get(dk) ?? { reviews: 0, correct: 0 };
+        cur.reviews++;
+        if (entry.grade > 1) cur.correct++;
+        byDay.set(dk, cur);
+      }
       const out: { date: string; reviews: number; correct: number }[] = [];
       const start = new Date(); start.setHours(0, 0, 0, 0);
       for (let i = 29; i >= 0; i--) {
         const d = new Date(start.getTime() - i * 86400000).toISOString().slice(0, 10);
-        const rec = state.daily[d];
+        const rec = byDay.get(d);
         out.push({ date: d, reviews: rec?.reviews ?? 0, correct: rec?.correct ?? 0 });
       }
       return out;
     })();
     return { ret, activity, fc: forecast(30), mat: maturity(), lee: leeches(4), all: stats(), levels: levelProgress(state, items), kana: kanaProgress(state, items) };
-  }, [mounted, state, items, retention, forecast, maturity, leeches, stats]);
+  }, [mounted, state, items, language, retention, forecast, maturity, leeches, stats]);
 
   function handleExport() {
     downloadBackup(buildBackup(state, learningState));
@@ -285,21 +295,21 @@ export function ProgressContent() {
           <div className="flex flex-col gap-2">
             <div className="flex items-baseline justify-between">
               <Label htmlFor="new-per-day" className="text-sm font-medium">
-                New cards per day
+                New cards per day ({LANGUAGE_META[language].label})
               </Label>
               <span data-numeric className="text-sm font-semibold text-foreground">
-                {state.settings.newPerDay}
+                {langSettings.newPerDay}
               </span>
             </div>
             <Slider
               id="new-per-day"
               min={0} max={50} step={1}
-              value={[state.settings.newPerDay]}
+              value={[langSettings.newPerDay]}
               onValueChange={([v]) => updateSettings({ newPerDay: v })}
             />
             <p className="text-xs text-muted-foreground">
-              Each new card costs about eight reviews over the next month. Ten a
-              day settles into roughly {state.settings.newPerDay * 8} reviews
+              Each new card costs about eight reviews over the next month. {langSettings.newPerDay} a
+              day settles into roughly {langSettings.newPerDay * 8} reviews
               per day once the backlog matures.
             </p>
           </div>
@@ -310,13 +320,13 @@ export function ProgressContent() {
                 Review limit per day
               </Label>
               <span data-numeric className="text-sm font-semibold text-foreground">
-                {state.settings.maxReviewsPerDay}
+                {langSettings.maxReviewsPerDay}
               </span>
             </div>
             <Slider
               id="max-reviews"
               min={20} max={500} step={10}
-              value={[state.settings.maxReviewsPerDay]}
+              value={[langSettings.maxReviewsPerDay]}
               onValueChange={([v]) => updateSettings({ maxReviewsPerDay: v })}
             />
           </div>
@@ -324,18 +334,18 @@ export function ProgressContent() {
           <div className="flex flex-col gap-2">
             <p className="text-sm font-medium text-foreground">Levels to study</p>
             <p className="text-xs text-muted-foreground">
-              Controls which levels can introduce <em>new</em> cards. Anything
+              Controls which levels can introduce <em>new</em> cards in {LANGUAGE_META[language].label}. Anything
               you have already started keeps coming up for review regardless.
             </p>
             <div className="flex flex-wrap gap-1.5 pt-1">
               {LEVELS.map((lv) => {
-                const on = state.settings.levels.includes(lv);
+                const on = langSettings.levels.includes(lv);
                 return (
                   <button
                     key={lv}
                     onClick={() => toggleLevelEnabled(lv)}
                     aria-pressed={on}
-                    title={language === "ja" ? LEVEL_BLURB[lv] : formatLevel(lv)}
+                    title={language === "ja" ? LEVEL_BLURB[lv] : CEFR_BLURB[lv]}
                     className={cn(
                       "min-h-9 rounded-lg border px-3 text-sm font-medium transition-colors duration-(--dur-1)",
                       on
@@ -361,7 +371,7 @@ export function ProgressContent() {
                     d.id !== "kanji",
                 )
             ).map((d) => {
-              const on = !state.settings.disabledDecks.includes(d.id);
+              const on = !langSettings.disabledDecks.includes(d.id);
               return (
                 <div key={d.id} className="flex items-center justify-between gap-3">
                   <Label htmlFor={`deck-${d.id}`} className="cursor-pointer text-sm font-normal">
@@ -381,10 +391,26 @@ export function ProgressContent() {
               );
             })}
           </div>
+
+          <div className="flex items-center justify-between gap-3 border-t border-border pt-4">
+            <div>
+              <Label htmlFor="polyglot-bridge-setting" className="cursor-pointer text-sm font-medium">
+                Polyglot bridge
+              </Label>
+              <p className="text-xs text-muted-foreground">
+                Show equivalent words across Spanish, French, Italian, and Japanese when studying.
+              </p>
+            </div>
+            <Switch
+              id="polyglot-bridge-setting"
+              checked={learning.polyglotBridge}
+              onCheckedChange={learning.togglePolyglotBridge}
+            />
+          </div>
         </CardContent>
       </Card>
 
-      {language === "ja" && <VoiceSettings />}
+      <VoiceSettings />
 
       {/* Backup */}
       <Card>

@@ -16,22 +16,34 @@ import {
   Repeat,
   Shapes,
   TrendingUp,
+  Compass,
+  Headphones,
+  MessageSquareQuote,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useContent } from "@/lib/content/provider";
+import { useLanguage } from "@/lib/language-context";
 
-const pages = [
-  { label: "Dashboard", href: "/", icon: LayoutDashboard, section: "Pages" },
-  { label: "Review — everything due today", href: "/review", icon: Repeat, section: "Pages" },
-  { label: "Kana — hiragana & katakana", href: "/kana", icon: Shapes, section: "Pages" },
-  { label: "Vocabulary", href: "/vocabulary", icon: BookText, section: "Pages" },
-  { label: "Grammar", href: "/grammar", icon: BookOpen, section: "Pages" },
-  { label: "Kanji", href: "/kanji", icon: PenLine, section: "Pages" },
-  { label: "Verbs", href: "/verbs", icon: Languages, section: "Pages" },
-  { label: "Reading", href: "/reading", icon: FileText, section: "Pages" },
-  { label: "Quiz", href: "/quiz", icon: HelpCircle, section: "Pages" },
-  { label: "Progress & settings", href: "/progress", icon: TrendingUp, section: "Pages" },
-  { label: "Profile", href: "/profile", icon: User, section: "Pages" },
+const pages: {
+  label: string;
+  href: string;
+  icon: typeof LayoutDashboard;
+  jaOnly?: boolean;
+}[] = [
+  { label: "Home Path", href: "/", icon: LayoutDashboard },
+  { label: "Guided Lessons", href: "/lesson", icon: Compass },
+  { label: "Review — everything due today", href: "/review", icon: Repeat },
+  { label: "Kana — hiragana & katakana", href: "/kana", icon: Shapes, jaOnly: true },
+  { label: "Vocabulary", href: "/vocabulary", icon: BookText },
+  { label: "Grammar", href: "/grammar", icon: BookOpen },
+  { label: "Kanji", href: "/kanji", icon: PenLine, jaOnly: true },
+  { label: "Verbs", href: "/verbs", icon: Languages },
+  { label: "Reading", href: "/reading", icon: FileText },
+  { label: "Phrasebook", href: "/phrases", icon: MessageSquareQuote },
+  { label: "Listening", href: "/listening", icon: Headphones },
+  { label: "Quiz", href: "/quiz", icon: HelpCircle },
+  { label: "Progress & settings", href: "/progress", icon: TrendingUp },
+  { label: "Profile", href: "/profile", icon: User },
 ];
 
 export function CommandMenu() {
@@ -61,50 +73,67 @@ export function CommandMenu() {
   // Search runs over whatever the content provider has loaded — the levels
   // the learner is actually studying. It never pulls the whole corpus into
   // memory just to power a search box.
-  const { levels } = useContent();
+  const { language } = useLanguage();
+  const { levels, loading } = useContent();
+
+  const visiblePages = useMemo(
+    () => pages.filter((p) => !p.jaOnly || language === "ja"),
+    [language],
+  );
 
   const vocabItems = useMemo(
     () =>
-      levels.flatMap((l) => l.vocab).slice(0, 400).map((w) => ({
-        id: w.id,
-        label: w.word === w.reading ? w.word : `${w.word} (${w.reading})`,
-        detail: w.meaning,
-        href: "/vocabulary",
-      })),
-    [levels],
+      loading
+        ? []
+        : levels.flatMap((l) => l.vocab).slice(0, 400).map((w) => ({
+            id: w.id,
+            label: w.word === w.reading ? w.word : `${w.word} (${w.reading})`,
+            detail: w.meaning,
+            href: "/vocabulary",
+          })),
+    [levels, loading],
   );
 
   const kanjiItems = useMemo(
     () =>
-      levels.flatMap((l) => l.kanji).slice(0, 400).map((k) => ({
-        id: k.id,
-        label: k.character,
-        detail: k.meanings.slice(0, 3).join(", "),
-        href: "/kanji",
-      })),
-    [levels],
+      loading || language !== "ja"
+        ? []
+        : levels.flatMap((l) => l.kanji).slice(0, 400).map((k) => ({
+            id: k.id,
+            label: k.character,
+            detail: k.meanings.slice(0, 3).join(", "),
+            href: "/kanji",
+          })),
+    [levels, loading, language],
   );
 
   const grammarItems = useMemo(
     () =>
-      levels.flatMap((l) => l.grammar).map((g) => ({
-        id: g.id,
-        label: g.pattern,
-        detail: g.meaning,
-        href: "/grammar",
-      })),
-    [levels],
+      loading
+        ? []
+        : levels.flatMap((l) => l.grammar).map((g) => ({
+            id: g.id,
+            label: g.pattern,
+            detail: g.meaning,
+            href: "/grammar",
+          })),
+    [levels, loading],
   );
 
   const verbItems = useMemo(
     () =>
-      levels.flatMap((l) => l.verbs).slice(0, 400).map((v) => ({
-        id: v.id,
-        label: `${v.dictionary} (${v.reading})`,
-        detail: v.meaning,
-        href: "/verbs",
-      })),
-    [levels],
+      loading
+        ? []
+        : levels.flatMap((l) => l.verbs).slice(0, 400).map((v) => ({
+            id: v.id,
+            label:
+              v.reading && v.reading !== v.dictionary
+                ? `${v.dictionary} (${v.reading})`
+                : v.dictionary,
+            detail: v.meaning,
+            href: "/verbs",
+          })),
+    [levels, loading],
   );
 
   if (!open) return null;
@@ -126,7 +155,11 @@ export function CommandMenu() {
           <div className="flex items-center gap-2 border-b border-border px-4">
             <Search className="size-4 text-muted-foreground shrink-0" />
             <Command.Input
-              placeholder="Search vocabulary, kanji, grammar, verbs..."
+              placeholder={
+                language === "ja"
+                  ? "Search vocabulary, kanji, grammar, verbs..."
+                  : "Search vocabulary, grammar, verbs..."
+              }
               className="flex h-12 w-full bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
               autoFocus
             />
@@ -142,7 +175,7 @@ export function CommandMenu() {
 
             {/* Pages */}
             <Command.Group heading="Pages" className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:text-muted-foreground [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider">
-              {pages.map((page) => (
+              {visiblePages.map((page) => (
                 <Command.Item
                   key={page.href}
                   value={page.label}

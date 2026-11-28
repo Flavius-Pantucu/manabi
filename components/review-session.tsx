@@ -12,6 +12,9 @@ import { Progress } from "@/components/ui/progress";
 import { useSrs } from "@/hooks/use-srs";
 import { useLearning } from "@/lib/learning-context";
 import { useLanguage } from "@/lib/language-context";
+import { useCrossLinks } from "@/hooks/use-cross-links";
+import { PolyglotBridgePill } from "@/components/polyglot-bridge-pill";
+import { LANGUAGE_META } from "@/lib/language-utils";
 import { previewIntervals, GRADE, type Grade } from "@/lib/srs/scheduler";
 import { toKana, answerMatches, isNearMiss } from "@/lib/srs/romaji";
 import type { DeckId, ReviewItem } from "@/lib/srs/decks";
@@ -38,14 +41,16 @@ function shuffled<T>(arr: T[], seed: string): T[] {
 
 interface Props {
   deck?: DeckId;
+  level?: string;
   limit?: number;
   title?: string;
 }
 
-export function ReviewSession({ deck, limit, title = "Review" }: Props) {
+export function ReviewSession({ deck, level, limit, title = "Review" }: Props) {
   const { buildQueue, grade } = useSrs();
-  const { autoPlayAudio } = useLearning();
+  const { autoPlayAudio, recordStudyEvent } = useLearning();
   const { language } = useLanguage();
+  const { relatedFor } = useCrossLinks();
 
   // The queue is snapshotted once. Rebuilding it after every grade would make
   // cards jump around underneath the learner as their due times change.
@@ -61,7 +66,7 @@ export function ReviewSession({ deck, limit, title = "Review" }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    setQueue(buildQueue({ deck, limit }));
+    setQueue(buildQueue({ deck, level, limit }));
     // Built once on mount by design — see note above.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -85,8 +90,8 @@ export function ReviewSession({ deck, limit, title = "Review" }: Props) {
       // Focus the field so a keyboard user can just start typing.
       requestAnimationFrame(() => inputRef.current?.focus());
     }
-    if (item?.speak && autoPlayAudio) speak(item.speak);
-  }, [index, item, autoPlayAudio]);
+    if (item?.speak && autoPlayAudio) speak(item.speak, { lang: language });
+  }, [index, item, autoPlayAudio, language]);
 
   const options = useMemo(
     () => (item?.choices ? shuffled(item.choices, item.cardId) : []),
@@ -97,13 +102,27 @@ export function ReviewSession({ deck, limit, title = "Review" }: Props) {
     (g: Grade) => {
       if (!entry) return;
       grade(entry.item.cardId, g, Date.now() - shownAt.current);
+      if (g > GRADE.AGAIN) {
+        recordStudyEvent({
+          action: `Reviewed ${entry.item.prompt}`,
+          category:
+            entry.item.deck === "verbs"
+              ? "Verbs"
+              : entry.item.deck === "grammar"
+                ? "Grammar"
+                : entry.item.deck === "kanji"
+                  ? "Kanji"
+                  : "Vocabulary",
+          countDaily: true,
+        });
+      }
       if (g === GRADE.AGAIN) {
         // Failed cards come back at the end of this session, not tomorrow.
         setAgain((a) => [...a, entry]);
       }
       setIndex((i) => i + 1);
     },
-    [entry, grade],
+    [entry, grade, recordStudyEvent],
   );
 
   // When the main queue runs out, fold the failed cards back in once.
@@ -131,7 +150,7 @@ export function ReviewSession({ deck, limit, title = "Review" }: Props) {
       correct: t.correct + (ok ? 1 : 0),
       wrong: t.wrong + (ok ? 0 : 1),
     }));
-  }, [item, revealed, choice, typed]);
+  }, [item, revealed, choice, typed, language]);
 
   // ── Keyboard ──────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -194,8 +213,14 @@ export function ReviewSession({ deck, limit, title = "Review" }: Props) {
           </span>
           <div>
             <h2 className="text-xl font-semibold">Session complete</h2>
-            <p lang="ja" className="mt-1 font-jp text-sm text-muted-foreground">
-              お疲れさま
+            <p
+              lang={language}
+              className={cn(
+                "mt-1 text-sm text-muted-foreground",
+                language === "ja" && "font-jp",
+              )}
+            >
+              {LANGUAGE_META[language].completionGreeting}
             </p>
           </div>
           <div className="flex gap-8">
@@ -213,7 +238,7 @@ export function ReviewSession({ deck, limit, title = "Review" }: Props) {
             </div>
           </div>
           <div className="flex flex-wrap justify-center gap-2">
-            <Button onClick={() => { setQueue(buildQueue({ deck, limit })); setIndex(0); setTally({ correct: 0, wrong: 0 }); }}>
+            <Button onClick={() => { setQueue(buildQueue({ deck, level, limit })); setIndex(0); setTally({ correct: 0, wrong: 0 }); }}>
               <RotateCcw className="size-4" /> Another round
             </Button>
             <Button asChild variant="outline"><Link href="/">Back to dashboard</Link></Button>
@@ -252,7 +277,7 @@ export function ReviewSession({ deck, limit, title = "Review" }: Props) {
               )}
               {item.speak && (
                 <button
-                  onClick={() => speak(item.speak!)}
+                  onClick={() => speak(item.speak!, { lang: language })}
                   className="flex size-9 items-center justify-center rounded-md text-muted-foreground transition-colors duration-(--dur-1) hover:bg-accent hover:text-accent-foreground"
                 >
                   <Volume2 className="size-4" />
@@ -374,6 +399,16 @@ export function ReviewSession({ deck, limit, title = "Review" }: Props) {
               )}
               {item.notes && (
                 <p className="mt-1.5 text-xs text-muted-foreground">{item.notes}</p>
+              )}
+              {(item.deck === "vocab" || item.deck === "verbs") && (
+                <PolyglotBridgePill
+                  related={relatedFor(
+                    item.mode === "recall" ? item.answer : item.prompt,
+                    item.mode === "recall" ? item.prompt : item.answer,
+                  )}
+                  compact
+                  className="mt-3"
+                />
               )}
             </div>
           )}

@@ -27,6 +27,10 @@ export interface LearningState {
   activityLog: ActivityEntry[];
   showFurigana: boolean;
   autoPlayAudio: boolean;
+  /** Opt-in: show equivalents from other languages when studying. */
+  polyglotBridge: boolean;
+  /** Completed guided units keyed by `<lang>:<level>:<unitId>` -> timestamp. */
+  completedUnits: Record<string, number>;
   dailyGoal: number;
   learnedToday: number;
   lastActivityDate: string | null; // ISO date string (YYYY-MM-DD)
@@ -72,6 +76,8 @@ const initialState: LearningState = {
   activityLog: [],
   showFurigana: true,
   autoPlayAudio: false,
+  polyglotBridge: false,
+  completedUnits: {},
   dailyGoal: 10,
   learnedToday: 0,
   lastActivityDate: null,
@@ -190,6 +196,13 @@ const learningSlice = createSlice({
     toggleAutoPlay: (state) => {
       state.autoPlayAudio = !state.autoPlayAudio;
     },
+    togglePolyglotBridge: (state) => {
+      state.polyglotBridge = !state.polyglotBridge;
+    },
+    completeUnit: (state, action: PayloadAction<string>) => {
+      state.completedUnits ??= {};
+      state.completedUnits[action.payload] = Date.now();
+    },
     /**
      * Records one unit of real study. The only thing that can raise a streak.
      */
@@ -290,6 +303,8 @@ export const {
   addActivity,
   toggleFurigana,
   toggleAutoPlay,
+  togglePolyglotBridge,
+  completeUnit,
   updateDailyProgress,
   setDailyGoal,
 } = learningSlice.actions;

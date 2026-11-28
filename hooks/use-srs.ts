@@ -4,6 +4,7 @@ import { useCallback, useMemo } from "react";
 import { useAppDispatch, useAppSelector } from "@/lib/store/hooks";
 import {
   gradeCard,
+  enrollCards,
   buryCard,
   resetCard,
   setSrsSettings,
@@ -22,6 +23,8 @@ import {
 } from "@/lib/srs/queue";
 import type { DeckId } from "@/lib/srs/decks";
 import { useContent } from "@/lib/content/provider";
+import { useLanguage } from "@/lib/language-context";
+import { getDailyStatsForLang, getSrsSettingsForLang } from "@/lib/language-utils";
 import type { Grade } from "@/lib/srs/scheduler";
 
 const EMPTY: SrsState = {
@@ -29,10 +32,12 @@ const EMPTY: SrsState = {
   log: [],
   daily: {},
   settings: { newPerDay: 10, maxReviewsPerDay: 120, disabledDecks: [], levels: ["N5"] },
+  settingsByLang: {},
 };
 
 export function useSrs() {
   const dispatch = useAppDispatch();
+  const { language } = useLanguage();
   const raw = useAppSelector((s) => s.srs);
   // Cards come from the content provider, which loads only the levels in
   // scope. Everything below is a pure function of (state, items).
@@ -46,8 +51,19 @@ export function useSrs() {
       log: raw?.log ?? EMPTY.log,
       daily: raw?.daily ?? EMPTY.daily,
       settings: { ...EMPTY.settings, ...(raw?.settings ?? {}) },
+      settingsByLang: raw?.settingsByLang ?? EMPTY.settingsByLang,
     }),
     [raw],
+  );
+
+  const langSettings = useMemo(
+    () => getSrsSettingsForLang(state, language),
+    [state, language],
+  );
+
+  const dailyStats = useMemo(
+    () => getDailyStatsForLang(state, language),
+    [state, language],
   );
 
   const grade = useCallback(
@@ -56,39 +72,58 @@ export function useSrs() {
     [dispatch],
   );
 
+  const enroll = useCallback(
+    (ids: string[]) => dispatch(enrollCards(ids)),
+    [dispatch],
+  );
+
   return {
     state,
+    langSettings,
+    dailyStats,
     items,
     byId,
     contentReady: ready,
     contentLoading: loading,
     grade,
+    enroll,
     bury: useCallback((id: string) => dispatch(buryCard(id)), [dispatch]),
     reset: useCallback((id: string) => dispatch(resetCard(id)), [dispatch]),
     updateSettings: useCallback(
-      (s: Partial<SrsState["settings"]>) => dispatch(setSrsSettings(s)),
-      [dispatch],
+      (s: Partial<SrsState["settings"]>) =>
+        dispatch(setSrsSettings({ ...s, language })),
+      [dispatch, language],
     ),
     toggleDeckEnabled: useCallback(
-      (d: DeckId) => dispatch(toggleDeck(d)),
-      [dispatch],
+      (d: DeckId) => dispatch(toggleDeck({ deck: d, language })),
+      [dispatch, language],
     ),
     toggleLevelEnabled: useCallback(
-      (lv: string) => dispatch(toggleLevel(lv)),
-      [dispatch],
+      (lv: string) => dispatch(toggleLevel({ level: lv, language })),
+      [dispatch, language],
     ),
     cardFor: useCallback((id: string) => cardFor(state, id), [state]),
     buildQueue: useCallback(
-      (opts?: Parameters<typeof buildQueue>[2]) => buildQueue(state, items, opts),
-      [state, items],
+      (opts?: Parameters<typeof buildQueue>[2]) =>
+        buildQueue(state, items, { language, ...opts }),
+      [state, items, language],
     ),
     stats: useCallback(
-      (deck?: DeckId) => queueStats(state, items, Date.now(), deck),
-      [state, items],
+      (deck?: DeckId) => queueStats(state, items, Date.now(), deck, language),
+      [state, items, language],
     ),
-    forecast: useCallback((days?: number) => forecast(state, days), [state]),
+    forecast: useCallback(
+      (days?: number) => forecast(state, days, Date.now(), language),
+      [state, language],
+    ),
     maturity: useCallback(() => maturityBreakdown(state, items), [state, items]),
-    retention: useCallback((days?: number) => trueRetention(state, days), [state]),
-    leeches: useCallback((n?: number) => leeches(state, byId, n), [state, byId]),
+    retention: useCallback(
+      (days?: number) => trueRetention(state, days, Date.now(), language),
+      [state, language],
+    ),
+    leeches: useCallback(
+      (n?: number) => leeches(state, byId, n, language),
+      [state, byId, language],
+    ),
   };
 }

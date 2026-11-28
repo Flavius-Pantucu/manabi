@@ -277,7 +277,15 @@ export function QuizContent() {
                 )}
               </p>
               {q.explanation && (
-                <p lang="ja" className="mt-1.5 font-jp text-sm text-foreground">{q.explanation}</p>
+                <p
+                  lang={language}
+                  className={cn(
+                    "mt-1.5 text-sm text-foreground",
+                    language === "ja" && "font-jp",
+                  )}
+                >
+                  {q.explanation}
+                </p>
               )}
             </div>
           )}

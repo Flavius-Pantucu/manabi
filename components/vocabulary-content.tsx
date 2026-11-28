@@ -2,9 +2,10 @@
 
 import { useState, useMemo, useDeferredValue } from "react";
 import Link from "next/link";
-import { Search, Volume2, Zap, RotateCcw, ChevronLeft, ChevronRight, X } from "lucide-react";
+import { Search, Volume2, Zap, RotateCcw, ChevronLeft, ChevronRight, X, Plus, Check, Globe2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { SpeakButton } from "@/components/speak-button";
+import { PolyglotBridgePill } from "@/components/polyglot-bridge-pill";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,6 +16,8 @@ import { PitchAccent } from "@/components/pitch-accent";
 import { useLevelContent } from "@/hooks/use-level-content";
 import { useContent } from "@/lib/content/provider";
 import { useLanguage } from "@/lib/language-context";
+import { useSrs } from "@/hooks/use-srs";
+import { useCrossLinks } from "@/hooks/use-cross-links";
 import { loadVocab } from "@/lib/content/loader";
 import { speak } from "@/lib/speech";
 import { PITCH } from "@/lib/data/pitch";
@@ -35,6 +38,7 @@ const tone = (p: string) => POS_TONE[p] ?? "bg-muted text-muted-foreground";
 
 function Flashcards({ words }: { words: Vocab[] }) {
   const { language } = useLanguage();
+  const { relatedFor } = useCrossLinks();
   const [i, setI] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const w = words[i];
@@ -45,6 +49,7 @@ function Flashcards({ words }: { words: Vocab[] }) {
     setI((v) => (v + d + words.length) % words.length);
   };
   const pitch = language === "ja" ? PITCH[w.reading]?.[w.word] : undefined;
+  const related = flipped ? relatedFor(w.word, w.meaning) : [];
 
   return (
     <div className="flex flex-col items-center gap-4">
@@ -92,6 +97,11 @@ function Flashcards({ words }: { words: Vocab[] }) {
                     <PitchAccent kana={w.reading} drop={pitch} showLabel={false} />
                   </span>
                 )}
+                {related.length > 0 && (
+                  <div className="w-full pt-2" onClick={(e) => e.stopPropagation()}>
+                    <PolyglotBridgePill related={related} compact />
+                  </div>
+                )}
               </>
             )}
           </CardContent>
@@ -102,7 +112,7 @@ function Flashcards({ words }: { words: Vocab[] }) {
         <Button variant="outline" size="icon" onClick={() => go(-1)} aria-label="Previous">
           <ChevronLeft className="size-4" />
         </Button>
-        <Button variant="outline" size="icon" onClick={() => speak(w.word)} aria-label="Play pronunciation">
+        <Button variant="outline" size="icon" onClick={() => speak(w.word, { lang: language })} aria-label="Play pronunciation">
           <Volume2 className="size-4" />
         </Button>
         <span data-numeric className="min-w-20 text-center text-sm text-muted-foreground">
@@ -125,6 +135,8 @@ const PAGE = 60;
 
 function WordList({ words }: { words: Vocab[] }) {
   const { language } = useLanguage();
+  const { state, enroll } = useSrs();
+  const { relatedFor } = useCrossLinks();
   const [shown, setShown] = useState(PAGE);
   const slice = words.slice(0, shown);
 
@@ -140,37 +152,59 @@ function WordList({ words }: { words: Vocab[] }) {
     <div className="flex flex-col gap-2">
       {slice.map((w) => {
         const pitch = language === "ja" ? PITCH[w.reading]?.[w.word] : undefined;
+        const cardId = `${w.id}:meaning`;
+        const card = state.cards[cardId];
+        const inQueue = Boolean(card && card.phase !== "new");
+        const related = relatedFor(w.word, w.meaning);
         return (
           <div
             key={w.id}
-            className="flex items-center gap-3 rounded-lg border border-border bg-card px-4 py-2.5"
+            className="flex flex-col gap-2 rounded-lg border border-border bg-card px-4 py-2.5"
           >
-            <div className="min-w-0 flex-1">
-              <p
-                lang={language}
+            <div className="flex items-center gap-3">
+              <div className="min-w-0 flex-1">
+                <p
+                  lang={language}
+                  className={cn(
+                    "text-lg font-medium text-foreground",
+                    language === "ja" && "font-jp",
+                  )}
+                >
+                  {w.word}
+                  {w.reading && w.reading !== w.word && (
+                    <span className="ml-2 text-sm font-normal text-muted-foreground">
+                      {w.reading}
+                    </span>
+                  )}
+                </p>
+                <p className="truncate text-sm text-muted-foreground">{w.meaning}</p>
+              </div>
+              {pitch !== undefined && (
+                <span className="hidden shrink-0 sm:block">
+                  <PitchAccent kana={w.reading} drop={pitch} showLabel={false} />
+                </span>
+              )}
+              <span className={cn("hidden shrink-0 rounded-md px-2 py-0.5 text-[11px] font-medium sm:inline-block", tone(w.partOfSpeech))}>
+                {w.partOfSpeech}
+              </span>
+              <button
+                type="button"
+                disabled={inQueue}
+                onClick={() => enroll([cardId])}
+                title={inQueue ? "Already in your SRS review queue" : "Add to SRS review queue"}
                 className={cn(
-                  "text-lg font-medium text-foreground",
-                  language === "ja" && "font-jp",
+                  "inline-flex h-8 shrink-0 items-center gap-1 rounded-md border px-2 text-xs font-medium transition-colors",
+                  inQueue
+                    ? "border-matsuba/30 bg-matsuba/10 text-matsuba"
+                    : "border-input text-muted-foreground hover:border-primary hover:bg-accent hover:text-foreground",
                 )}
               >
-                {w.word}
-                {w.reading && w.reading !== w.word && (
-                  <span className="ml-2 text-sm font-normal text-muted-foreground">
-                    {w.reading}
-                  </span>
-                )}
-              </p>
-              <p className="truncate text-sm text-muted-foreground">{w.meaning}</p>
+                {inQueue ? <Check className="size-3" /> : <Plus className="size-3" />}
+                <span className="hidden sm:inline">{inQueue ? "Queued" : "Review"}</span>
+              </button>
+              <SpeakButton text={w.word} />
             </div>
-            {pitch !== undefined && (
-              <span className="hidden shrink-0 sm:block">
-                <PitchAccent kana={w.reading} drop={pitch} showLabel={false} />
-              </span>
-            )}
-            <span className={cn("shrink-0 rounded-md px-2 py-0.5 text-[11px] font-medium", tone(w.partOfSpeech))}>
-              {w.partOfSpeech}
-            </span>
-            <SpeakButton text={w.word} />
+            {related.length > 0 && <PolyglotBridgePill related={related} compact />}
           </div>
         );
       })}
@@ -187,25 +221,31 @@ function WordList({ words }: { words: Vocab[] }) {
 // ── Page ────────────────────────────────────────────────────────────────────
 
 export function VocabularyContent() {
-  const { language } = useLanguage();
+  const { language, formatLevel } = useLanguage();
   const [level, setLevel] = useState<Level>("N5");
   const [q, setQ] = useState("");
+  const [sharedOnly, setSharedOnly] = useState(false);
   const [drilling, setDrilling] = useState(false);
   const { manifest } = useContent();
   const { data, loading, error } = useLevelContent(level, loadVocab);
+  const { enabled: polyglotEnabled, relatedFor } = useCrossLinks();
   const deferred = useDeferredValue(q);
 
   const filtered = useMemo(() => {
     const s = deferred.trim().toLowerCase();
-    if (!s) return data;
-    return data.filter(
-      (w) =>
-        w.word.includes(s) ||
-        w.reading.includes(s) ||
+    return data.filter((w) => {
+      if (sharedOnly && polyglotEnabled && relatedFor(w.word, w.meaning).length === 0) {
+        return false;
+      }
+      if (!s) return true;
+      return (
+        w.word.toLowerCase().includes(s) ||
+        w.reading.toLowerCase().includes(s) ||
         w.meaning.toLowerCase().includes(s) ||
-        w.altMeanings?.some((m) => m.toLowerCase().includes(s)),
-    );
-  }, [data, deferred]);
+        w.altMeanings?.some((m) => m.toLowerCase().includes(s))
+      );
+    });
+  }, [data, deferred, sharedOnly, polyglotEnabled, relatedFor]);
 
   const counts = useMemo(() => {
     if (!manifest) return undefined;
@@ -218,12 +258,14 @@ export function VocabularyContent() {
     return (
       <div className="flex flex-col gap-5">
         <div className="flex items-center justify-between gap-3">
-          <h1 className="text-xl font-semibold tracking-tight">Vocabulary drill</h1>
+          <h1 className="text-xl font-semibold tracking-tight">
+            {formatLevel(level)} Vocabulary drill
+          </h1>
           <Button variant="ghost" size="sm" onClick={() => setDrilling(false)}>
             Back to list
           </Button>
         </div>
-        <ReviewSession deck="vocab" />
+        <ReviewSession deck="vocab" level={level} />
       </div>
     );
   }
@@ -285,6 +327,24 @@ export function VocabularyContent() {
             <Zap className="size-4" /> Drill
           </Button>
         </div>
+        {polyglotEnabled && (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSharedOnly((v) => !v)}
+              aria-pressed={sharedOnly}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                sharedOnly
+                  ? "border-ai bg-ai/12 text-ai"
+                  : "border-border text-muted-foreground hover:bg-accent hover:text-foreground",
+              )}
+            >
+              <Globe2 className="size-3.5" />
+              Shared across languages only
+            </button>
+          </div>
+        )}
       </div>
 
       {error ? (

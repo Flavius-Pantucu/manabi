@@ -1,71 +1,81 @@
 "use client";
 
-import { useLearning } from "@/lib/learning-context";
-import { useAppDispatch, useAppSelector } from "@/lib/store/hooks";
-import { gradeCard } from "@/lib/store/features/srs-slice";
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import {
+  ArrowRight,
+  BookmarkPlus,
+  BookOpen,
+  Check,
+  Clock,
+  Compass,
+  Eye,
+  EyeOff,
+  FileText,
+  Flame,
+  Headphones,
+  HelpCircle,
+  Languages,
+  MessageSquareQuote,
+  Minus,
+  Plus,
+  Shapes,
+  Shuffle,
+  Sparkles,
+  Star,
+  Target,
+  TrendingUp,
+  Zap,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Flame,
-  BookOpen,
-  Languages,
-  TrendingUp,
-  Target,
-  Clock,
-  Star,
-  ArrowRight,
-  Sparkles,
-  FileText,
-  HelpCircle,
-  Eye,
-  EyeOff,
-  Shuffle,
-  Check,
-  BookmarkPlus,
-  Minus,
-  Plus,
-  Compass,
-} from "lucide-react";
-import Link from "next/link";
-import { useEffect, useState, useMemo } from "react";
-import { SrsPanel } from "@/components/srs-panel";
-import { useContent } from "@/lib/content/provider";
+import { PlacementDialog } from "@/components/placement-dialog";
+import { SpeakButton } from "@/components/speak-button";
+import { PolyglotBridgePill } from "@/components/polyglot-bridge-pill";
+import { useLearning } from "@/lib/learning-context";
+import { useAppDispatch } from "@/lib/store/hooks";
+import { gradeCard } from "@/lib/store/features/srs-slice";
+import { useContent, useRequestLevels } from "@/lib/content/provider";
 import { useLanguage } from "@/lib/language-context";
 import { useAuth } from "@/lib/auth-context";
 import { useAuthPrompt } from "@/components/app-shell";
-import { PlacementDialog } from "@/components/placement-dialog";
-import { SpeakButton } from "@/components/speak-button";
-import type { Level } from "@/lib/content/types";
+import { useSrs } from "@/hooks/use-srs";
+import { useCrossLinks } from "@/hooks/use-cross-links";
+import { kanaProgress } from "@/lib/srs/curriculum";
+import { buildUnitsForLevel } from "@/lib/srs/units";
+import { cardMatchesLanguage, LANGUAGE_META } from "@/lib/language-utils";
+import { LEVELS, type Level } from "@/lib/content/types";
 
-const quickStudy = [
+const practiceShortcuts = [
   {
-    label: "Flashcards",
-    desc: "Review vocabulary with flip cards",
-    href: "/vocabulary",
-    icon: BookOpen,
+    label: "Guided Lessons",
+    desc: "Step-by-step units with audio",
+    href: "/lesson",
+    icon: Compass,
     tile: "bg-primary-tint text-primary",
   },
   {
-    label: "Grammar",
-    desc: "Study sentence patterns",
-    href: "/grammar",
-    icon: Sparkles,
+    label: "Listening",
+    desc: "Train your ear on phrases",
+    href: "/listening",
+    icon: Headphones,
     tile: "bg-ai/12 text-ai",
   },
   {
     label: "Reading",
-    desc: "Practice with graded passages",
+    desc: "Graded stories with glosses",
     href: "/reading",
     icon: FileText,
     tile: "bg-matsuba/12 text-matsuba",
   },
   {
-    label: "Quiz",
-    desc: "Test your knowledge",
-    href: "/quiz",
-    icon: HelpCircle,
+    label: "Phrasebook",
+    desc: "Real-world travel situations",
+    href: "/phrases",
+    icon: MessageSquareQuote,
     tile: "bg-fuji/12 text-fuji",
   },
 ];
@@ -81,84 +91,47 @@ function formatActivityTime(timestamp: number): string {
   return `${days}d ago`;
 }
 
-const japaneseGreetings = [
-  { jp: "おかえり", en: "Welcome back" },
-  { jp: "がんばって", en: "Do your best" },
-  { jp: "すごい", en: "Amazing" },
-  { jp: "よくできました", en: "Well done" },
-];
-
-const spanishGreetings = [
-  { jp: "¡Bienvenido!", en: "Welcome back" },
-  { jp: "¡Ánimo!", en: "Keep it up" },
-  { jp: "¡Excelente!", en: "Amazing" },
-  { jp: "¡Muy bien!", en: "Well done" },
-];
-
-const frenchGreetings = [
-  { jp: "Bonjour !", en: "Welcome back" },
-  { jp: "Bon courage !", en: "Keep it up" },
-  { jp: "Magnifique !", en: "Amazing" },
-  { jp: "Très bien !", en: "Well done" },
-];
-
-const italianGreetings = [
-  { jp: "Benvenuto!", en: "Welcome back" },
-  { jp: "Forza!", en: "Keep it up" },
-  { jp: "Fantastico!", en: "Amazing" },
-  { jp: "Benissimo!", en: "Well done" },
-];
-
 export function DashboardContent() {
   const { language, formatLevel } = useLanguage();
   const { user } = useAuth();
   const { openLogin } = useAuthPrompt();
-  const { manifest, levels } = useContent();
+  const { levels } = useContent();
+  const {
+    state,
+    langSettings,
+    items,
+    contentLoading: srsContentLoading,
+    stats,
+  } = useSrs();
+
   const dispatch = useAppDispatch();
-  const cards = useAppSelector((st) => st.srs?.cards);
-  const activeLevels = useAppSelector((st) => st.srs?.settings?.levels) as
-    | Level[]
-    | undefined;
   const {
     streak,
-    wordsLearned,
     learnedToday,
     dailyGoal,
     setDailyGoal,
-    verbsMastered,
-    lessonsCompleted,
     quizScores,
-    vocabStatus,
     activityLog,
+    completedUnits,
+    recordStudyEvent,
   } = useLearning();
-  const avgScore =
-    quizScores.length > 0
-      ? Math.round(
-          quizScores.reduce((a, b) => a + b.score, 0) / quizScores.length,
-        )
-      : 0;
+  const { relatedFor } = useCrossLinks();
 
-  const [greeting, setGreeting] = useState(spanishGreetings[0]);
+  const activeLevel: Level = (langSettings.levels[0] as Level) ?? "N5";
+  const [pathLevel, setPathLevel] = useState<Level>(activeLevel);
+  useRequestLevels([pathLevel]);
+
   const [mounted, setMounted] = useState(false);
   const [placementOpen, setPlacementOpen] = useState(false);
   const [placedLevel, setPlacedLevel] = useState<Level | null>(null);
 
-  // Interactive spotlight flashcard state
   const [wordIdx, setWordIdx] = useState(0);
   const [revealed, setRevealed] = useState(false);
   const [gradedFeedback, setGradedFeedback] = useState<string | null>(null);
 
   useEffect(() => {
     setMounted(true);
-    const pool =
-      language === "es"
-        ? spanishGreetings
-        : language === "fr"
-          ? frenchGreetings
-          : language === "it"
-            ? italianGreetings
-            : japaneseGreetings;
-    setGreeting(pool[Math.floor(Math.random() * pool.length)]);
+    setPathLevel(activeLevel);
     setWordIdx(0);
     setRevealed(false);
     setGradedFeedback(null);
@@ -168,15 +141,102 @@ export function DashboardContent() {
     } catch {
       setPlacedLevel(null);
     }
-  }, [language]);
+  }, [language, activeLevel]);
+
+  const meta = LANGUAGE_META[language];
+
+  const pathContent = useMemo(
+    () => levels.find((l) => l.level === pathLevel) ?? levels[0],
+    [levels, pathLevel],
+  );
+
+  const units = useMemo(
+    () => buildUnitsForLevel(pathContent, language, state.cards, completedUnits),
+    [pathContent, language, state.cards, completedUnits],
+  );
+
+  const nextUnit = useMemo(
+    () => units.find((u) => !u.completed) ?? units[0] ?? null,
+    [units],
+  );
+
+  const srsStats = mounted && !srsContentLoading ? stats() : null;
+  const dueCount = srsStats ? srsStats.dueLearning + srsStats.dueReview : 0;
+  const kana = useMemo(() => kanaProgress(state, items), [state, items]);
+
+  const langCardStats = useMemo(() => {
+    let started = 0;
+    let established = 0;
+    let vocab = 0;
+    let verbs = 0;
+    let grammar = 0;
+    for (const [id, c] of Object.entries(state.cards)) {
+      if (!cardMatchesLanguage(id, language) || !c || c.phase === "new") continue;
+      started++;
+      if (c.phase === "review") established++;
+      const clean = id.replace(/^(es|fr|it):/, "");
+      if (clean.startsWith("vocab:")) vocab++;
+      else if (clean.startsWith("verb:")) verbs++;
+      else if (clean.startsWith("grammar:")) grammar++;
+    }
+    return { started, established, vocab, verbs, grammar };
+  }, [state.cards, language]);
+
+  const levelCategories = useMemo(() => {
+    const lv = pathContent;
+    if (!lv) return [];
+    const countDone = (ids: string[]) =>
+      ids.filter((id) => {
+        const c = state.cards[id];
+        return c && c.phase !== "new";
+      }).length;
+
+    return [
+      {
+        label: "Vocabulary",
+        progress: countDone(lv.vocab.map((v) => `${v.id}:meaning`)),
+        total: lv.vocab.length,
+        href: "/vocabulary",
+        icon: BookOpen,
+      },
+      ...(language === "ja"
+        ? [
+            {
+              label: "Kanji",
+              progress: countDone(lv.kanji.map((k) => `${k.id}:meaning`)),
+              total: lv.kanji.length,
+              href: "/kanji",
+              icon: Star,
+            },
+          ]
+        : []),
+      {
+        label: "Verbs",
+        progress: countDone(lv.verbs.map((v) => `${v.id}:meaning`)),
+        total: lv.verbs.length,
+        href: "/verbs",
+        icon: Languages,
+      },
+      {
+        label: "Grammar",
+        progress: countDone(lv.grammar.map((g) => `${g.id}:meaning`)),
+        total: lv.grammar.length,
+        href: "/grammar",
+        icon: Sparkles,
+      },
+    ];
+  }, [pathContent, state.cards, language]);
 
   const spotlightPool = useMemo(
-    () => levels.flatMap((l) => l.vocab),
-    [levels],
+    () => (pathContent?.vocab?.length ? pathContent.vocab : levels.flatMap((l) => l.vocab)),
+    [pathContent, levels],
   );
   const spotlightWord = spotlightPool.length
     ? spotlightPool[wordIdx % spotlightPool.length]
     : null;
+  const spotlightRelated = spotlightWord
+    ? relatedFor(spotlightWord.word, spotlightWord.meaning)
+    : [];
 
   const handleNextWord = () => {
     if (!spotlightPool.length) return;
@@ -188,95 +248,37 @@ export function DashboardContent() {
   const handleQuickGrade = (grade: 2 | 4) => {
     if (!spotlightWord) return;
     dispatch(gradeCard({ id: `${spotlightWord.id}:meaning`, grade }));
+    recordStudyEvent({
+      action:
+        grade === 4
+          ? `Marked "${spotlightWord.word}" as known`
+          : `Queued "${spotlightWord.word}" for review`,
+      category: "Vocabulary",
+      countDaily: true,
+    });
     setGradedFeedback(grade === 4 ? "Marked known" : "Added to review");
     window.setTimeout(() => {
       handleNextWord();
     }, 550);
   };
 
-  const categories = useMemo(() => {
-    const t = manifest?.levels;
-    const sum = (k: "vocab" | "kanji" | "verbs" | "grammar") =>
-      t ? Object.values(t).reduce((a, l) => a + l[k], 0) : 0;
-    const pre = language === "ja" ? "" : `${language}:`;
-    const done = (prefix: string) =>
-      Object.entries(cards ?? {}).filter(
-        ([id, c]) => id.startsWith(`${pre}${prefix}`) && c.phase === "review",
-      ).length;
-
-    return [
-      {
-        label: "Vocabulary",
-        labelJp:
-          language === "es"
-            ? "Vocabulario"
-            : language === "fr"
-              ? "Vocabulaire"
-              : language === "it"
-                ? "Vocabolario"
-                : "語彙",
-        progress: done("vocab:"),
-        total: sum("vocab") * 2,
-        href: "/vocabulary",
-        icon: BookOpen,
-      },
-      ...(language === "ja"
-        ? [
-            {
-              label: "Kanji",
-              labelJp: "漢字",
-              progress: done("kanji:"),
-              total: sum("kanji") * 2,
-              href: "/kanji",
-              icon: Star,
-            },
-          ]
-        : []),
-      {
-        label: "Verbs",
-        labelJp:
-          language === "es"
-            ? "Verbos"
-            : language === "fr"
-              ? "Verbes"
-              : language === "it"
-                ? "Verbi"
-                : "動詞",
-        progress: done("verb:"),
-        total: sum("verbs") * 7,
-        href: "/verbs",
-        icon: Languages,
-      },
-      {
-        label: "Grammar",
-        labelJp:
-          language === "es"
-            ? "Gramática"
-            : language === "fr"
-              ? "Grammaire"
-              : language === "it"
-                ? "Grammatica"
-                : "文法",
-        progress: done("grammar:"),
-        total: sum("grammar"),
-        href: "/grammar",
-        icon: Sparkles,
-      },
-    ];
-  }, [manifest, cards, language]);
+  const avgScore =
+    quizScores.length > 0
+      ? Math.round(
+          quizScores.reduce((a, b) => a + b.score, 0) / quizScores.length,
+        )
+      : 0;
 
   const recentActivities = Array.isArray(activityLog)
     ? activityLog.slice(0, 4)
     : [];
 
-  const langLabel =
-    language === "es"
-      ? "Spanish"
-      : language === "fr"
-        ? "French"
-        : language === "it"
-          ? "Italian"
-          : "Japanese";
+  const completedUnitsCount = Object.keys(completedUnits).filter((k) =>
+    k.startsWith(`${language}:`),
+  ).length;
+
+  const isBrandNew = mounted && langCardStats.started === 0;
+  const needsKanaFirst = language === "ja" && kana.ratio < 0.5;
 
   return (
     <div className="flex flex-col gap-6">
@@ -284,19 +286,22 @@ export function DashboardContent() {
       <div className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 shadow-e1 sm:flex-row sm:items-center sm:justify-between md:p-6">
         <div className="min-w-0">
           <div className="mb-1 flex flex-wrap items-center gap-2 text-xs font-medium text-muted-foreground">
+            <span aria-hidden="true">{meta.flag}</span>
             <span lang={language} className={language === "ja" ? "font-jp text-foreground" : "text-foreground"}>
-              {greeting.jp}
+              {meta.nativeLabel}
             </span>
             <span className="opacity-50">·</span>
-            <span>{greeting.en}</span>
-            {activeLevels?.length ? (
-              <Badge variant="secondary" className="ml-1 px-2 py-0 text-[10px]">
-                Scope: {activeLevels.map(formatLevel).join(", ")}
-              </Badge>
-            ) : null}
+            <Badge variant="secondary" className="px-2 py-0 text-[10px]">
+              Current tier: {langSettings.levels.map(formatLevel).join(", ")}
+            </Badge>
+            {placedLevel && (
+              <span className="text-[11px] text-muted-foreground">
+                Placement: {formatLevel(placedLevel)}
+              </span>
+            )}
           </div>
           <h1 className="text-balance text-2xl font-semibold tracking-tight text-foreground md:text-3xl">
-            Your {langLabel} workspace.
+            Your {meta.label} Path
           </h1>
         </div>
 
@@ -306,7 +311,7 @@ export function DashboardContent() {
             <div
               className="relative flex size-10 shrink-0 items-center justify-center"
               role="img"
-              aria-label={`Daily goal: ${learnedToday} of ${dailyGoal} items reviewed`}
+              aria-label={`Daily goal: ${learnedToday} of ${dailyGoal} items`}
             >
               <svg viewBox="0 0 80 80" className="size-full -rotate-90">
                 <circle
@@ -375,69 +380,282 @@ export function DashboardContent() {
         </div>
       </div>
 
-      {/* Placement / Skip Ahead Card (for logged-in learners, or sign-in prompt) */}
-      <Card className="border-primary/25 bg-primary-tint/50">
-        <CardContent className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-start gap-3">
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
-              <Compass className="size-5" />
+      {/* ── Hero: Today's Recommended Next Action ─────────────────────────── */}
+      <Card className="border-primary/35 bg-primary-tint/45">
+        <CardContent className="flex flex-col gap-4 py-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3.5">
+            <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-e1">
+              {dueCount > 0 ? (
+                <Zap className="size-5" />
+              ) : needsKanaFirst ? (
+                <Shapes className="size-5" />
+              ) : (
+                <Compass className="size-5" />
+              )}
             </span>
-            <div>
-              <p className="text-sm font-semibold text-foreground">
-                {user
-                  ? placedLevel
-                    ? `${langLabel} Placement: ${formatLevel(placedLevel)}`
-                    : `Already know some ${langLabel}?`
-                  : `Personalize your ${langLabel} path`}
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-primary">
+                Today&rsquo;s Next Step
               </p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                {user
-                  ? placedLevel
-                    ? "Your review deck is tuned to your placement. Retake anytime to adjust."
-                    : "Answer 4 quick questions to unlock higher tiers and skip material you already know."
-                  : "Sign in to take a quick placement check, skip beginner tiers, and sync progress."}
-              </p>
+              {isBrandNew ? (
+                <>
+                  <h2 className="mt-0.5 text-lg font-semibold text-foreground">
+                    {needsKanaFirst
+                      ? "Start with Hiragana (Japanese script)"
+                      : `Begin ${formatLevel(pathLevel)} · Unit 1: ${nextUnit?.title ?? "Essentials"}`}
+                  </h2>
+                  <p className="mt-0.5 text-sm text-muted-foreground">
+                    {needsKanaFirst
+                      ? "Learn the 46 core syllables first, or jump straight into N5 Lesson 1 if you already read kana."
+                      : "Learn 6 words & patterns with audio, then lock them in with a 2-minute practice round."}
+                  </p>
+                </>
+              ) : dueCount > 0 ? (
+                <>
+                  <h2 className="mt-0.5 text-lg font-semibold text-foreground">
+                    Review {dueCount} due card{dueCount === 1 ? "" : "s"} (~
+                    {Math.max(1, Math.ceil(dueCount * 0.35))} min)
+                  </h2>
+                  <p className="mt-0.5 text-sm text-muted-foreground">
+                    Clear your due SRS queue first so memories stick, then continue{" "}
+                    {nextUnit ? `Unit ${nextUnit.index}: ${nextUnit.title}` : "your next lesson"}.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <h2 className="mt-0.5 text-lg font-semibold text-foreground">
+                    {nextUnit
+                      ? `Continue ${formatLevel(pathLevel)} · Unit ${nextUnit.index}: ${nextUnit.title}`
+                      : `All caught up in ${meta.label}!`}
+                  </h2>
+                  <p className="mt-0.5 text-sm text-muted-foreground">
+                    No overdue reviews right now. Start a 3-minute guided lesson or practice listening &amp; reading.
+                  </p>
+                </>
+              )}
             </div>
           </div>
-          {user ? (
-            <Button
-              type="button"
-              size="sm"
-              variant={placedLevel ? "outline" : "default"}
-              onClick={() => setPlacementOpen(true)}
-              className="shrink-0"
-            >
-              {placedLevel ? "Retake Check" : "Take Placement Check"}
-              <ArrowRight className="size-3.5" />
-            </Button>
-          ) : (
-            <Button
-              type="button"
-              size="sm"
-              onClick={openLogin}
-              className="shrink-0"
-            >
-              Log in to Start
-              <ArrowRight className="size-3.5" />
-            </Button>
-          )}
+
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {dueCount > 0 ? (
+              <>
+                <Button asChild size="default">
+                  <Link href="/review">
+                    <Zap className="size-4" /> Start Review ({dueCount})
+                  </Link>
+                </Button>
+                {nextUnit && (
+                  <Button asChild size="default" variant="outline">
+                    <Link href={`/lesson?level=${pathLevel}&unit=${nextUnit.index}`}>
+                      Next Lesson
+                    </Link>
+                  </Button>
+                )}
+              </>
+            ) : needsKanaFirst ? (
+              <>
+                <Button asChild size="default">
+                  <Link href="/kana">
+                    Start Hiragana <ArrowRight className="size-4" />
+                  </Link>
+                </Button>
+                <Button asChild size="default" variant="outline">
+                  <Link href={`/lesson?level=${pathLevel}&unit=1`}>
+                    Unit 1 Lesson
+                  </Link>
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button asChild size="default">
+                  <Link
+                    href={
+                      nextUnit
+                        ? `/lesson?level=${pathLevel}&unit=${nextUnit.index}`
+                        : "/lesson"
+                    }
+                  >
+                    {isBrandNew ? "Start Lesson 1" : "Continue Lesson"}
+                    <ArrowRight className="size-4" />
+                  </Link>
+                </Button>
+                <Button
+                  type="button"
+                  size="default"
+                  variant="outline"
+                  onClick={() => setPlacementOpen(true)}
+                >
+                  Placement Check
+                </Button>
+              </>
+            )}
+          </div>
         </CardContent>
       </Card>
 
-      {/* Active SRS Queue (only shown once cards are started) */}
-      <SrsPanel />
-
       {/* Main Workspace Grid */}
       <div className="grid gap-6 lg:grid-cols-12">
-        {/* Left Column: Interactive Word Spotlight + Quick Study + Curriculum Progress */}
+        {/* Left Column: Visual Unit Path + Practice + Quick Word Check */}
         <div className="flex flex-col gap-6 lg:col-span-8">
-          {/* Interactive Quick Flashcard Widget */}
+          <Card>
+            <CardHeader className="flex flex-col gap-3 pb-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <Compass className="size-4 text-primary" />
+                  {formatLevel(pathLevel)} Learning Path
+                </CardTitle>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Follow units in order, or take a placement check to skip ahead.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {LEVELS.map((lv) => (
+                  <button
+                    key={lv}
+                    type="button"
+                    onClick={() => setPathLevel(lv)}
+                    className={cn(
+                      "rounded-md border px-2 py-1 text-xs font-medium transition-colors",
+                      pathLevel === lv
+                        ? "border-primary bg-primary-tint text-secondary-foreground"
+                        : "border-border text-muted-foreground hover:bg-accent hover:text-foreground",
+                    )}
+                  >
+                    {formatLevel(lv)}
+                  </button>
+                ))}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setPlacementOpen(true)}
+                  className="h-7 px-2 text-xs text-primary"
+                >
+                  Placement
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-2.5">
+              {units.length === 0 ? (
+                <div className="h-36 animate-pulse rounded-xl bg-muted" />
+              ) : (
+                units.map((u) => {
+                  const total = u.coreCardIds.length;
+                  const pct = total > 0 ? Math.round((u.startedCount / total) * 100) : 0;
+                  const isUpNext = nextUnit?.id === u.id;
+
+                  return (
+                    <div
+                      key={u.id}
+                      className={cn(
+                        "flex flex-col gap-3 rounded-xl border p-3.5 transition-colors sm:flex-row sm:items-center sm:justify-between",
+                        isUpNext
+                          ? "border-primary/45 bg-primary-tint/30"
+                          : "border-border bg-card-muted/40",
+                      )}
+                    >
+                      <div className="flex min-w-0 flex-1 items-start gap-3">
+                        <span
+                          className={cn(
+                            "flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-bold",
+                            u.completed
+                              ? "bg-matsuba/15 text-matsuba"
+                              : isUpNext
+                                ? "bg-primary text-primary-foreground"
+                                : "bg-muted text-muted-foreground",
+                          )}
+                        >
+                          {u.completed ? <Check className="size-4" /> : u.index}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="text-sm font-semibold text-foreground">
+                              {u.title}
+                            </p>
+                            {isUpNext && !u.completed && (
+                              <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
+                                Up Next
+                              </Badge>
+                            )}
+                          </div>
+                          <p className="text-xs text-muted-foreground">
+                            {u.subtitle} · {u.vocab.length} words
+                            {u.verbs.length ? `, ${u.verbs.length} verbs` : ""}
+                            {u.grammar.length ? `, ${u.grammar.length} grammar` : ""}
+                          </p>
+                          <div className="mt-2 flex items-center gap-2">
+                            <Progress value={pct} className="h-1.5 flex-1" />
+                            <span data-numeric className="text-[11px] text-muted-foreground">
+                              {u.startedCount}/{total}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                      <Button
+                        asChild
+                        size="sm"
+                        variant={isUpNext ? "default" : "outline"}
+                        className="shrink-0"
+                      >
+                        <Link href={`/lesson?level=${pathLevel}&unit=${u.index}`}>
+                          {u.completed ? "Review" : u.startedCount > 0 ? "Continue" : "Start"}
+                        </Link>
+                      </Button>
+                    </div>
+                  );
+                })
+              )}
+              {!user && (
+                <p className="pt-1 text-center text-xs text-muted-foreground">
+                  Studying as a guest on this device.{" "}
+                  <button
+                    type="button"
+                    onClick={openLogin}
+                    className="font-medium text-primary hover:underline"
+                  >
+                    Log in or sign up
+                  </button>{" "}
+                  anytime to sync across devices.
+                </p>
+              )}
+            </CardContent>
+          </Card>
+
+          <section>
+            <h2 className="mb-3 text-base font-semibold text-foreground">
+              Practice &amp; Immersion
+            </h2>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {practiceShortcuts.map((item) => (
+                <Link key={item.href} href={item.href} className="group">
+                  <Card className="h-full gap-0 py-4 transition-[transform,box-shadow,border-color] duration-(--dur-2) ease-(--ease-out-expo) group-hover:-translate-y-0.5 group-hover:border-primary/40 group-hover:shadow-e2">
+                    <CardContent className="flex flex-col gap-2.5 px-4">
+                      <div
+                        className={`inline-flex size-9 items-center justify-center rounded-lg ${item.tile}`}
+                      >
+                        <item.icon className="size-4" />
+                      </div>
+                      <div>
+                        <p className="text-sm font-semibold text-foreground transition-colors group-hover:text-primary">
+                          {item.label}
+                        </p>
+                        <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
+                          {item.desc}
+                        </p>
+                      </div>
+                    </CardContent>
+                  </Card>
+                </Link>
+              ))}
+            </div>
+          </section>
+
           {spotlightWord && (
             <Card className="border-border/90">
               <CardHeader className="flex flex-row items-center justify-between pb-3">
                 <CardTitle className="flex items-center gap-2 text-base">
                   <Sparkles className="size-4 text-primary" />
-                  Quick Practice · {formatLevel(spotlightWord.level)}
+                  Quick Word Check · {formatLevel(spotlightWord.level)}
                 </CardTitle>
                 <div className="flex items-center gap-1.5">
                   <SpeakButton text={spotlightWord.word} size="sm" />
@@ -471,9 +689,11 @@ export function DashboardContent() {
                         {spotlightWord.partOfSpeech}
                       </Badge>
                     </div>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      {spotlightWord.reading}
-                    </p>
+                    {spotlightWord.reading && spotlightWord.reading !== spotlightWord.word && (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {spotlightWord.reading}
+                      </p>
+                    )}
                     {revealed ? (
                       <p className="mt-2 text-sm font-medium text-primary">
                         {spotlightWord.meaning}
@@ -500,9 +720,11 @@ export function DashboardContent() {
                   </Button>
                 </div>
 
+                {revealed && <PolyglotBridgePill related={spotlightRelated} compact />}
+
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs text-muted-foreground">
-                    {gradedFeedback ?? "Rate this word to update your review deck"}
+                    {gradedFeedback ?? "Rate this word to add it to your SRS schedule"}
                   </span>
                   <div className="flex items-center gap-2">
                     <Button
@@ -526,45 +748,19 @@ export function DashboardContent() {
               </CardContent>
             </Card>
           )}
+        </div>
 
-          <section>
-            <h2 className="mb-3 text-base font-semibold text-foreground">
-              Quick Study
-            </h2>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              {quickStudy.map((item) => (
-                <Link key={item.href} href={item.href} className="group">
-                  <Card className="h-full gap-0 py-4 transition-[transform,box-shadow,border-color] duration-(--dur-2) ease-(--ease-out-expo) group-hover:-translate-y-0.5 group-hover:border-primary/40 group-hover:shadow-e2">
-                    <CardContent className="flex flex-col gap-2.5 px-4">
-                      <div
-                        className={`inline-flex size-9 items-center justify-center rounded-lg ${item.tile}`}
-                      >
-                        <item.icon className="size-4" />
-                      </div>
-                      <div>
-                        <p className="text-sm font-semibold text-foreground transition-colors group-hover:text-primary">
-                          {item.label}
-                        </p>
-                        <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
-                          {item.desc}
-                        </p>
-                      </div>
-                    </CardContent>
-                  </Card>
-                </Link>
-              ))}
-            </div>
-          </section>
-
+        {/* Right Column: Active Level Mastery + Stats + Activity */}
+        <div className="flex flex-col gap-6 lg:col-span-4">
           <Card>
-            <CardHeader>
+            <CardHeader className="pb-3">
               <CardTitle className="flex items-center gap-2 text-base">
                 <Target className="size-4 text-primary" />
-                Curriculum Progress
+                {formatLevel(pathLevel)} Mastery
               </CardTitle>
             </CardHeader>
             <CardContent className="flex flex-col gap-4">
-              {categories.map((cat) => {
+              {levelCategories.map((cat) => {
                 const pct =
                   cat.total > 0
                     ? Math.round((cat.progress / cat.total) * 100)
@@ -573,7 +769,7 @@ export function DashboardContent() {
                   <Link
                     key={cat.label}
                     href={cat.href}
-                    className="group flex flex-col gap-2"
+                    className="group flex flex-col gap-1.5"
                   >
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
@@ -581,15 +777,12 @@ export function DashboardContent() {
                         <span className="text-sm font-medium text-foreground transition-colors group-hover:text-primary">
                           {cat.label}
                         </span>
-                        <span className="text-xs text-muted-foreground">
-                          {cat.labelJp}
-                        </span>
                       </div>
                       <span
                         data-numeric
                         className="text-xs font-medium text-muted-foreground"
                       >
-                        {pct}%
+                        {cat.progress}/{cat.total} ({pct}%)
                       </span>
                     </div>
                     <Progress value={pct} className="h-2" />
@@ -598,15 +791,12 @@ export function DashboardContent() {
               })}
             </CardContent>
           </Card>
-        </div>
 
-        {/* Right Column: Stats + Quiz Score + Activity */}
-        <div className="flex flex-col gap-6 lg:col-span-4">
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="flex items-center gap-2 text-base">
                 <TrendingUp className="size-4 text-primary" />
-                Overview
+                {meta.label} Snapshot
               </CardTitle>
             </CardHeader>
             <CardContent className="flex flex-col gap-4">
@@ -619,7 +809,7 @@ export function DashboardContent() {
                     data-numeric
                     className="text-lg font-semibold text-foreground group-hover:text-primary"
                   >
-                    {mounted ? Object.keys(vocabStatus).length : wordsLearned}
+                    {mounted ? langCardStats.vocab : 0}
                   </p>
                   <p className="text-[11px] text-muted-foreground">Words</p>
                 </Link>
@@ -631,21 +821,21 @@ export function DashboardContent() {
                     data-numeric
                     className="text-lg font-semibold text-foreground group-hover:text-matsuba"
                   >
-                    {verbsMastered}
+                    {mounted ? langCardStats.verbs : 0}
                   </p>
                   <p className="text-[11px] text-muted-foreground">Verbs</p>
                 </Link>
                 <Link
-                  href="/grammar"
+                  href="/lesson"
                   className="group rounded-lg border border-border bg-card-muted/50 p-2.5 text-center transition-colors hover:border-shu/50"
                 >
                   <p
                     data-numeric
                     className="text-lg font-semibold text-foreground group-hover:text-shu"
                   >
-                    {lessonsCompleted}
+                    {mounted ? completedUnitsCount : 0}
                   </p>
-                  <p className="text-[11px] text-muted-foreground">Lessons</p>
+                  <p className="text-[11px] text-muted-foreground">Units</p>
                 </Link>
               </div>
 
@@ -709,7 +899,7 @@ export function DashboardContent() {
             <CardContent className="flex flex-col gap-3">
               {recentActivities.length === 0 ? (
                 <p className="py-4 text-center text-sm text-muted-foreground">
-                  No activity yet. Start learning!
+                  No activity yet. Start Lesson 1!
                 </p>
               ) : (
                 recentActivities.map((item) => (
@@ -718,7 +908,7 @@ export function DashboardContent() {
                     className="flex items-start gap-3 rounded-lg p-2 transition-colors hover:bg-secondary/50"
                   >
                     <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/10">
-                      <Star className="size-3.5 text-primary" />
+                      <HelpCircle className="size-3.5 text-primary" />
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-medium text-foreground">
@@ -747,7 +937,10 @@ export function DashboardContent() {
       <PlacementDialog
         open={placementOpen}
         onOpenChange={setPlacementOpen}
-        onComplete={(lv) => setPlacedLevel(lv)}
+        onComplete={(lv) => {
+          setPlacedLevel(lv);
+          setPathLevel(lv);
+        }}
       />
     </div>
   );

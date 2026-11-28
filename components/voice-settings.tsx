@@ -9,27 +9,20 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
+import { useLanguage } from "@/lib/language-context";
+import { LANGUAGE_META } from "@/lib/language-utils";
 import {
-  listJapaneseVoices, allVoices, getPreferredVoiceURI, setPreferredVoiceURI,
-  getRate, setRate, onVoicesReady, voiceStatus, onlyNetworkVoices,
-  speak, VOICE_HELP, type VoiceStatus,
+  listVoicesForLanguage, allVoices, getPreferredVoiceURI, setPreferredVoiceURI,
+  getRate, setRate, onVoicesReady, speak,
 } from "@/lib/speech";
 
-/** A short, familiar line to judge a voice by. */
-const SAMPLE = "こんにちは。日本語を勉強しています。";
-
-const INSTALL_HELP = [
-  { os: "macOS", steps: "System Settings → Accessibility → Spoken Content → System Voice → Manage Voices → Japanese (Kyoko)" },
-  { os: "Windows", steps: "Settings → Time & language → Language & region → Add Japanese, then install its Speech pack" },
-  { os: "Linux", steps: "Install a ja-JP voice for espeak-ng, or a Japanese speech-dispatcher backend" },
-  { os: "iOS / iPadOS", steps: "Settings → Accessibility → Spoken Content → Voices → Japanese" },
-  { os: "Android", steps: "Settings → Accessibility → Text-to-speech → install the Japanese language data" },
-];
-
 export function VoiceSettings() {
+  const { language } = useLanguage();
+  const meta = LANGUAGE_META[language];
+  const sample = meta.sampleAudio;
+
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [every, setEvery] = useState<SpeechSynthesisVoice[]>([]);
-  const [status, setStatus] = useState<VoiceStatus>("pending");
   const [pref, setPref] = useState<string | null>(null);
   const [rate, setRateState] = useState(0.9);
   const [networkOnly, setNetworkOnly] = useState(false);
@@ -37,12 +30,12 @@ export function VoiceSettings() {
   const [showAll, setShowAll] = useState(false);
 
   const sync = useCallback(() => {
-    setVoices(listJapaneseVoices());
+    const langVoices = listVoicesForLanguage(language);
+    setVoices(langVoices);
     setEvery(allVoices());
-    setStatus(voiceStatus());
-    setPref(getPreferredVoiceURI());
-    setNetworkOnly(onlyNetworkVoices());
-  }, []);
+    setPref(getPreferredVoiceURI(language));
+    setNetworkOnly(langVoices.length > 0 && langVoices.every((v) => !v.localService));
+  }, [language]);
 
   useEffect(() => {
     sync();
@@ -52,29 +45,33 @@ export function VoiceSettings() {
 
   const test = (uri?: string) => {
     setFailed(false);
-    if (uri !== undefined) { setPreferredVoiceURI(uri); setPref(uri); }
-    speak(SAMPLE, { rate, onUnavailable: () => setFailed(true) });
+    if (uri !== undefined) {
+      setPreferredVoiceURI(uri, language);
+      setPref(uri);
+    }
+    speak(sample, { lang: language, rate, onUnavailable: () => setFailed(true) });
   };
 
+  const supported = typeof window !== "undefined" && "speechSynthesis" in window;
   const noneAtAll = every.length === 0;
+  const langPrefix = new RegExp(`^${language}(-|_|$)`, "i");
 
   return (
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
           <Volume2 className="size-4 text-muted-foreground" />
-          Pronunciation voice
+          Pronunciation voice ({meta.label})
         </CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-5">
-        {/* Always visible, so an empty list is never a blank card. */}
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border border-border bg-muted px-3 py-2.5">
           <span className="text-sm">
             <span className="text-muted-foreground">Voices detected: </span>
             <span data-numeric className="font-semibold text-foreground">{every.length}</span>
           </span>
           <span className="text-sm">
-            <span className="text-muted-foreground">Japanese: </span>
+            <span className="text-muted-foreground">{meta.label}: </span>
             <span
               data-numeric
               className={cn(
@@ -93,35 +90,28 @@ export function VoiceSettings() {
           </button>
         </div>
 
-        {status === "unsupported" ? (
+        {!supported ? (
           <p className="flex items-start gap-2 rounded-lg border border-kincha/40 bg-kincha/10 px-3 py-2.5 text-sm text-foreground">
             <TriangleAlert className="mt-0.5 size-4 shrink-0 text-kincha" />
-            <span>{VOICE_HELP.unsupported}</span>
+            <span>This browser does not support Web Speech synthesis.</span>
           </p>
         ) : noneAtAll ? (
           <p className="flex items-start gap-2 rounded-lg border border-kincha/40 bg-kincha/10 px-3 py-2.5 text-sm text-foreground">
             <TriangleAlert className="mt-0.5 size-4 shrink-0 text-kincha" />
             <span>
-              The browser is reporting no speech voices at all. Some browsers
-              populate the list only after a first interaction — press
-              <strong> Rescan</strong>. If it stays at zero, no text-to-speech
-              voices are installed on this device.
+              The browser is reporting no speech voices yet. Press <strong>Rescan</strong> after interacting with the page.
             </span>
           </p>
         ) : voices.length === 0 ? (
           <p className="flex items-start gap-2 rounded-lg border border-kincha/40 bg-kincha/10 px-3 py-2.5 text-sm text-foreground">
             <TriangleAlert className="mt-0.5 size-4 shrink-0 text-kincha" />
             <span>
-              This device has {every.length} voices, but none of them speak
-              Japanese — so pronunciation is switched off. Manabi will not read
-              Japanese with an English voice, because the pronunciation it
-              produces is wrong in a way that is expensive to unlearn.
+              No dedicated {meta.label} voice was detected among the {every.length} browser voices. Install a {meta.label} speech pack in your OS settings for clearer pronunciation.
             </span>
           </p>
         ) : (
           <p className="text-sm text-muted-foreground">
-            Quality varies a lot between voices. Tap one to hear the sample and
-            make it your default.
+            Quality varies between voices. Tap one to hear the {meta.label} sample and set it as your default.
           </p>
         )}
 
@@ -129,17 +119,14 @@ export function VoiceSettings() {
           <p className="flex items-start gap-2 rounded-lg border border-kincha/40 bg-kincha/10 px-3 py-2.5 text-sm text-foreground">
             <TriangleAlert className="mt-0.5 size-4 shrink-0 text-kincha" />
             <span>
-              Every Japanese voice here is synthesised over the network. Those
-              cut out when offline, and some browsers quietly substitute the
-              default English voice when the request fails. A local voice fixes
-              that for good.
+              Detected {meta.label} voices are synthesised over the network and may pause when offline. Installing a local OS voice avoids that.
             </span>
           </p>
         )}
 
         {voices.length > 0 && (
           <div className="flex flex-col gap-2">
-            <p className="text-sm font-medium text-foreground">Japanese voices</p>
+            <p className="text-sm font-medium text-foreground">{meta.label} voices</p>
             <ul className="flex flex-col gap-1.5">
               {voices.map((v) => {
                 const active = pref === v.voiceURI;
@@ -182,7 +169,10 @@ export function VoiceSettings() {
             </ul>
             {pref && (
               <button
-                onClick={() => { setPreferredVoiceURI(null); setPref(null); }}
+                onClick={() => {
+                  setPreferredVoiceURI(null, language);
+                  setPref(null);
+                }}
                 className="self-start text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
               >
                 Use the automatic choice instead
@@ -191,26 +181,6 @@ export function VoiceSettings() {
           </div>
         )}
 
-        {/* Install instructions, shown when they are the thing that helps. */}
-        {voices.length === 0 && !noneAtAll && (
-          <div className="flex flex-col gap-1.5">
-            <p className="text-sm font-medium text-foreground">
-              Installing a Japanese voice
-            </p>
-            <ul className="flex flex-col gap-1">
-              {INSTALL_HELP.map((h) => (
-                <li key={h.os} className="text-xs text-muted-foreground">
-                  <span className="font-semibold text-foreground">{h.os}</span> — {h.steps}
-                </li>
-              ))}
-            </ul>
-            <p className="text-xs text-muted-foreground">
-              Restart the browser afterwards, then press Rescan.
-            </p>
-          </div>
-        )}
-
-        {/* Full voice list — the diagnostic that says what the browser actually sees. */}
         {every.length > 0 && (
           <div>
             <button
@@ -237,7 +207,7 @@ export function VoiceSettings() {
                         key={v.voiceURI}
                         className={cn(
                           "border-t border-border",
-                          /^ja(-|_|$)/i.test(v.lang) && "bg-matsuba/8 font-medium",
+                          langPrefix.test(v.lang) && "bg-matsuba/8 font-medium",
                         )}
                       >
                         <td className="px-3 py-1.5 text-foreground">{v.name}</td>
@@ -271,25 +241,20 @@ export function VoiceSettings() {
             value={[rate]}
             onValueChange={([v]) => { setRateState(v); setRate(v); }}
           />
-          <p className="text-xs text-muted-foreground">
-            Slower than natural helps while you are still hearing where one mora
-            ends and the next begins.
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" onClick={() => test()} disabled={voices.length === 0}>
+          <Button variant="outline" onClick={() => test()} disabled={!supported}>
             <Volume2 className="size-4" /> Test
           </Button>
-          <span lang="ja" className="font-jp text-sm text-muted-foreground">
-            {SAMPLE}
+          <span lang={language} className={cn("text-sm text-muted-foreground", language === "ja" && "font-jp")}>
+            {sample}
           </span>
         </div>
 
         {failed && (
           <p role="status" className="rounded-lg border border-destructive/35 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-            That voice failed to speak. If it is a network voice, check your
-            connection — or pick one marked &ldquo;on this device&rdquo;.
+            That voice failed to speak. Try picking a voice marked &ldquo;on this device&rdquo;.
           </p>
         )}
       </CardContent>

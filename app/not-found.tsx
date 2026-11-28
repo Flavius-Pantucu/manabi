@@ -7,15 +7,9 @@ export default function NotFound() {
       <div className="relative mb-6">
         <span
           aria-hidden="true"
-          className="select-none text-[120px] font-bold leading-none text-primary/10 md:text-[160px]"
+          className="select-none text-[120px] font-bold leading-none text-primary/15 md:text-[160px]"
         >
           404
-        </span>
-        <span
-          lang="ja"
-          className="absolute inset-0 flex items-center justify-center font-jp text-6xl font-bold text-foreground md:text-8xl"
-        >
-          迷子
         </span>
       </div>
       <h1 className="mb-2 text-2xl font-semibold tracking-tight text-foreground">

@@ -189,7 +189,7 @@ export function VerbsContent() {
             Back to list
           </Button>
         </div>
-        <ReviewSession deck="verbs" />
+        <ReviewSession deck="verbs" level={level} />
       </div>
     );
   }
@@ -270,7 +270,7 @@ export function VerbsContent() {
                 )}
               >
                 <span className="min-w-0 flex-1">
-                  <span lang="ja" className="block font-jp text-base font-medium text-foreground">
+                  <span lang={language} className={cn("block text-base font-medium text-foreground", language === "ja" && "font-jp")}>
                     {v.dictionary}
                   </span>
                   <span className="block truncate text-xs text-muted-foreground">{v.meaning}</span>

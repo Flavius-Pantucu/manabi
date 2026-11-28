@@ -12,12 +12,13 @@
  * Anything non-GET or cross-origin is passed straight through.
  */
 
-const VERSION = "manabi-v5";
+const VERSION = "manabi-v6";
 const SHELL = `${VERSION}-shell`;
 const ASSETS = `${VERSION}-assets`;
 
 const PRECACHE = [
   "/",
+  "/lesson",
   "/review",
   "/kana",
   "/vocabulary",
@@ -29,6 +30,7 @@ const PRECACHE = [
   // Only the N5 files are precached: they are the beginner path, and the full
   // corpus is ~4 MB across five levels. Everything else caches on first use.
   "/data/index.json",
+  "/data/cross-links.json",
   "/data/vocab/n5.json",
   "/data/kanji/n5.json",
   "/data/verbs/n5.json",

@@ -31,6 +31,8 @@ import {
   Headphones,
   MessageSquareQuote,
   Layers,
+  Compass,
+  Globe2,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
@@ -73,14 +75,26 @@ interface NavGroup {
 const navGroups: NavGroup[] = [
   {
     title: "Overview",
+    title: "Learn",
     items: [
       { href: "/", label: "Dashboard", icon: LayoutDashboard },
+      { href: "/", label: "Home Path", icon: LayoutDashboard },
+      { href: "/lesson", label: "Lessons", icon: Compass },
       { href: "/review", label: "Review", icon: Repeat },
       { href: "/progress", label: "Progress", icon: TrendingUp },
     ],
   },
   {
     title: "Study",
+    title: "Practice",
+    items: [
+      { href: "/reading", label: "Reading", icon: FileText },
+      { href: "/listening", label: "Listening", icon: Headphones },
+      { href: "/quiz", label: "Quiz", icon: HelpCircle },
+    ],
+  },
+  {
+    title: "Library",
     items: [
       { href: "/vocabulary", label: "Vocabulary", icon: BookText },
       { href: "/grammar", label: "Grammar", icon: BookOpen },
@@ -112,6 +126,8 @@ interface QuickNavItem {
 
 const quickNavItems: QuickNavItem[] = [
   { href: "/", label: "Home", icon: LayoutDashboard },
+  { href: "/", label: "Path", icon: LayoutDashboard },
+  { href: "/lesson", label: "Lessons", icon: Compass },
   { href: "/review", label: "Review", icon: Repeat },
   { href: "/kana", label: "Kana", icon: Shapes, jaOnly: true },
   { href: "/vocabulary", label: "Vocab", icon: BookText },
@@ -291,6 +307,14 @@ function SidebarBody({
   const { language, setLanguage } = useLanguage();
   const { showFurigana, autoPlayAudio, toggleFurigana, toggleAutoPlay } =
     useLearning();
+  const {
+    showFurigana,
+    autoPlayAudio,
+    polyglotBridge,
+    toggleFurigana,
+    toggleAutoPlay,
+    togglePolyglotBridge,
+  } = useLearning();
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
 
@@ -440,6 +464,21 @@ function SidebarBody({
               id={`autoplay-toggle-${onNavigate ? "drawer" : "rail"}`}
               checked={mounted ? autoPlayAudio : false}
               onCheckedChange={toggleAutoPlay}
+            />
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <Label
+              htmlFor={`polyglot-toggle-${onNavigate ? "drawer" : "rail"}`}
+              className="flex cursor-pointer items-center gap-2 text-xs font-medium text-foreground"
+              title="Show equivalent words in your other languages"
+            >
+              <Globe2 className="size-3.5 text-muted-foreground" />
+              Polyglot bridge
+            </Label>
+            <Switch
+              id={`polyglot-toggle-${onNavigate ? "drawer" : "rail"}`}
+              checked={mounted ? polyglotBridge : false}
+              onCheckedChange={togglePolyglotBridge}
             />
           </div>
           <div className="flex items-center justify-between gap-2">

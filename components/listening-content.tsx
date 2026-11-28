@@ -28,6 +28,7 @@ import { LevelFilter } from "@/components/level-filter";
 import { useLevelContent } from "@/hooks/use-level-content";
 import { useContent } from "@/lib/content/provider";
 import { useLanguage } from "@/lib/language-context";
+import { useLearning } from "@/lib/learning-context";
 import { loadVocab } from "@/lib/content/loader";
 import { PHRASES } from "@/lib/data/phrases";
 import {
@@ -64,6 +65,7 @@ function shuffle<T>(arr: T[]): T[] {
 export function ListeningContent() {
   const { language, formatLevel } = useLanguage();
   const { manifest } = useContent();
+  const { recordStudyEvent } = useLearning();
   const [level, setLevel] = useState<Level>("N5");
   const [source, setSource] = useState<ListeningSource>("phrases");
   const [mode, setMode] = useState<ListeningMode>("choice");
@@ -174,9 +176,16 @@ export function ListeningContent() {
 
   useEffect(() => {
     if (done && session && session.length > 0) {
+      const pct = Math.round((score / session.length) * 100);
+      recordStudyEvent({
+        action: `Listening practice (${pct}%)`,
+        category: "General",
+        countDaily: true,
+      });
       if (score / session.length >= 0.8) triggerSakura();
     }
-  }, [done, session, score]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [done]);
 
   const playAudio = (rate = 0.9) => {
     if (!current) return;

@@ -17,11 +17,10 @@ export default function Error({
   return (
     <div className="flex min-h-[60vh] flex-col items-center justify-center px-4 text-center">
       <span
-        lang="ja"
         aria-hidden="true"
-        className="mb-6 select-none font-jp text-8xl font-bold leading-none text-destructive/15 md:text-9xl"
+        className="mb-6 select-none text-7xl font-bold leading-none text-destructive/20 md:text-8xl"
       >
-        エラー
+        Oops
       </span>
       <h1 className="mb-2 text-2xl font-semibold tracking-tight text-foreground">
         Something went wrong

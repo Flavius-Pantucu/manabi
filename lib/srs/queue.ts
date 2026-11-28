@@ -17,6 +17,12 @@
 import { createCard, retrievability, type SrsCard } from "./scheduler";
 import type { DeckId, ReviewItem } from "./decks";
 import type { SrsState } from "@/lib/store/features/srs-slice";
+import type { Language } from "@/lib/content/types";
+import {
+  cardMatchesLanguage,
+  getDailyStatsForLang,
+  getSrsSettingsForLang,
+} from "@/lib/language-utils";
 
 export interface QueueEntry {
   item: ReviewItem;
@@ -70,8 +76,10 @@ export function queueStats(
   all: ReviewItem[],
   now = Date.now(),
   deck?: DeckId,
+  language?: Language,
 ): QueueStats {
-  const disabled = state.settings.disabledDecks;
+  const settings = getSrsSettingsForLang(state, language);
+  const disabled = settings.disabledDecks;
   const items = all.filter(
     (i) => eligible(i, disabled) && (!deck || i.deck === deck),
   );
@@ -83,15 +91,15 @@ export function queueStats(
   for (const item of items) {
     const card = state.cards[item.cardId];
     if (!card || card.phase === "new") {
-      if (inScope(item, state.settings.levels ?? [])) newAvailable++;
+      if (inScope(item, settings.levels ?? [])) newAvailable++;
     } else if (card.due <= now) {
       if (card.phase === "learning" || card.phase === "relearning") dueLearning++;
       else dueReview++;
     }
   }
 
-  const introducedToday = state.daily[dayKey(now)]?.newCards ?? 0;
-  const newRemaining = Math.max(0, state.settings.newPerDay - introducedToday);
+  const introducedToday = getDailyStatsForLang(state, language, now).newCards;
+  const newRemaining = Math.max(0, settings.newPerDay - introducedToday);
 
   return {
     dueLearning,
@@ -114,11 +122,24 @@ export function buildQueue(
     deck,
     limit,
     includeNew = true,
-  }: { now?: number; deck?: DeckId; limit?: number; includeNew?: boolean } = {},
+    language,
+    level,
+  }: {
+    now?: number;
+    deck?: DeckId;
+    limit?: number;
+    includeNew?: boolean;
+    language?: Language;
+    level?: string;
+  } = {},
 ): QueueEntry[] {
-  const disabled = state.settings.disabledDecks;
+  const settings = getSrsSettingsForLang(state, language);
+  const disabled = settings.disabledDecks;
   const items = all.filter(
-    (i) => eligible(i, disabled) && (!deck || i.deck === deck),
+    (i) =>
+      eligible(i, disabled) &&
+      (!deck || i.deck === deck) &&
+      (!level || !i.level || i.level === level),
   );
 
   const learning: QueueEntry[] = [];
@@ -128,7 +149,7 @@ export function buildQueue(
   for (const item of items) {
     const existing = state.cards[item.cardId];
     if (!existing || existing.phase === "new") {
-      if (inScope(item, state.settings.levels ?? [])) {
+      if (level || inScope(item, settings.levels ?? [])) {
         fresh.push({ item, card: existing ?? createCard(item.cardId, now), isNew: true });
       }
     } else if (isDue(existing, now)) {
@@ -147,14 +168,13 @@ export function buildQueue(
     (a, b) => retrievability(a.card, now) - retrievability(b.card, now),
   );
 
-  const introducedToday = state.daily[dayKey(now)]?.newCards ?? 0;
+  const todayStats = getDailyStatsForLang(state, language, now);
   const newBudget = includeNew
-    ? Math.max(0, state.settings.newPerDay - introducedToday)
+    ? Math.max(0, settings.newPerDay - todayStats.newCards)
     : 0;
 
-  const maxReviews = state.settings.maxReviewsPerDay;
-  const reviewed = state.daily[dayKey(now)]?.reviews ?? 0;
-  const reviewBudget = Math.max(0, maxReviews - reviewed);
+  const maxReviews = settings.maxReviewsPerDay;
+  const reviewBudget = Math.max(0, maxReviews - todayStats.reviews);
 
   const due = [...learning, ...review].slice(0, reviewBudget);
   const newCards = fresh.slice(0, newBudget);
@@ -180,6 +200,7 @@ export function forecast(
   state: SrsState,
   days = 30,
   now = Date.now(),
+  language?: Language,
 ): { date: string; count: number }[] {
   const DAY = 86_400_000;
   const buckets = new Array(days).fill(0);
@@ -187,6 +208,7 @@ export function forecast(
 
   for (const card of Object.values(state.cards)) {
     if (card.phase === "new") continue;
+    if (language && !cardMatchesLanguage(card.id, language)) continue;
     const idx = Math.floor((card.due - startOfToday) / DAY);
     if (idx >= 0 && idx < days) buckets[idx]++;
     else if (idx < 0) buckets[0]++; // already overdue
@@ -222,9 +244,15 @@ export function trueRetention(
   state: SrsState,
   sinceDays = 30,
   now = Date.now(),
+  language?: Language,
 ): { rate: number; sample: number } {
   const cutoff = now - sinceDays * 86_400_000;
-  const rel = state.log.filter((l) => l.at >= cutoff && l.phase === "review");
+  const rel = state.log.filter(
+    (l) =>
+      l.at >= cutoff &&
+      l.phase === "review" &&
+      (!language || cardMatchesLanguage(l.id, language)),
+  );
   if (rel.length === 0) return { rate: 0, sample: 0 };
   const ok = rel.filter((l) => l.grade > 1).length;
   return { rate: ok / rel.length, sample: rel.length };
@@ -235,9 +263,14 @@ export function leeches(
   state: SrsState,
   byId: Map<string, ReviewItem>,
   threshold = 4,
+  language?: Language,
 ): QueueEntry[] {
   return Object.values(state.cards)
-    .filter((c) => c.lapses >= threshold)
+    .filter(
+      (c) =>
+        c.lapses >= threshold &&
+        (!language || cardMatchesLanguage(c.id, language)),
+    )
     .sort((a, b) => b.lapses - a.lapses)
     .map((card) => {
       const item = byId.get(card.id);
