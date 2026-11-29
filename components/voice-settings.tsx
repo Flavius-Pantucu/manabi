@@ -63,6 +63,8 @@ export function VoiceSettings() {
     isElevenLabs || (typeof window !== "undefined" && "speechSynthesis" in window);
   const noneAtAll = every.length === 0;
   const langPrefix = new RegExp(`^${language}(-|_|$)`, "i");
+  const activeElevenLabsURI =
+    voices.find((v) => v.voiceURI === pref)?.voiceURI ?? voices[0]?.voiceURI ?? null;
 
   return (
     <Card>
@@ -81,13 +83,7 @@ export function VoiceSettings() {
                 <span className="text-muted-foreground">Engine: </span>
                 <span className="font-semibold text-foreground">ElevenLabs</span>
               </span>
-              <span className="text-sm">
-                <span className="text-muted-foreground">Voices: </span>
-                <span data-numeric className="font-semibold text-matsuba">
-                  {voices.length}
-                </span>
-              </span>
-              <span className="text-xs text-muted-foreground font-mono">
+              <span className="text-xs font-mono text-muted-foreground">
                 {getElevenLabsModelName()}
               </span>
             </>
@@ -109,22 +105,22 @@ export function VoiceSettings() {
                   {voices.length}
                 </span>
               </span>
+              <button
+                onClick={() => {
+                  refreshVoices();
+                  sync();
+                }}
+                className="ml-auto flex items-center gap-1.5 text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+              >
+                <RefreshCw className="size-3" /> Rescan
+              </button>
             </>
           )}
-          <button
-            onClick={() => {
-              refreshVoices();
-              sync();
-            }}
-            className="ml-auto flex items-center gap-1.5 text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
-          >
-            <RefreshCw className="size-3" /> Rescan
-          </button>
         </div>
 
         {isElevenLabs ? (
           <p className="text-sm text-muted-foreground">
-            Powered by ElevenLabs neural speech. Tap any voice to hear the {meta.label} sample and set it as your default.
+            Best-suited neural voices for {meta.label} are selected automatically. Switch between Female and Male below.
           </p>
         ) : !supported ? (
           <p className="flex items-start gap-2 rounded-lg border border-kincha/40 bg-kincha/10 px-3 py-2.5 text-sm text-foreground">
@@ -160,15 +156,49 @@ export function VoiceSettings() {
           </p>
         )}
 
-        {voices.length > 0 && (
+        {isElevenLabs && voices.length > 0 && (
+          <div className="grid gap-2 sm:grid-cols-2">
+            {voices.map((v) => {
+              const active = activeElevenLabsURI === v.voiceURI;
+              const genderTitle = v.gender === "male" ? "Male" : "Female";
+              return (
+                <button
+                  key={v.voiceURI}
+                  type="button"
+                  onClick={() => test(v.voiceURI)}
+                  aria-pressed={active}
+                  className={cn(
+                    "flex items-center gap-3 rounded-lg border px-3.5 py-3 text-left transition-colors duration-(--dur-1)",
+                    active
+                      ? "border-primary bg-primary-tint"
+                      : "border-border hover:border-primary hover:bg-accent",
+                  )}
+                >
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-primary/12 text-primary">
+                    <Sparkles className="size-4" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-medium text-foreground">
+                      {genderTitle}
+                    </span>
+                    <span className="block truncate text-xs text-muted-foreground">
+                      {v.voiceName ?? v.name}
+                    </span>
+                  </span>
+                  {active && <Check className="size-4 shrink-0 text-primary" />}
+                  <Volume2 className="size-4 shrink-0 text-muted-foreground" />
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {!isElevenLabs && voices.length > 0 && (
           <div className="flex flex-col gap-2">
-            <p className="text-sm font-medium text-foreground">
-              {isElevenLabs ? `ElevenLabs voices (${meta.label})` : `${meta.label} voices`}
-            </p>
-            <ul className="flex max-h-80 flex-col gap-1.5 overflow-y-auto pr-0.5">
+            <p className="text-sm font-medium text-foreground">{meta.label} voices</p>
+            <ul className="flex flex-col gap-1.5">
               {voices.map((v) => {
                 const active = pref === v.voiceURI;
-                const verifiedForLang = v.verifiedLanguages?.includes(language);
                 return (
                   <li key={v.voiceURI}>
                     <button
@@ -183,42 +213,20 @@ export function VoiceSettings() {
                       <span
                         className={cn(
                           "flex size-8 shrink-0 items-center justify-center rounded-md",
-                          v.source === "elevenlabs"
-                            ? "bg-primary/12 text-primary"
-                            : v.localService
-                              ? "bg-matsuba/12 text-matsuba"
-                              : "bg-kincha/12 text-kincha",
+                          v.localService
+                            ? "bg-matsuba/12 text-matsuba"
+                            : "bg-kincha/12 text-kincha",
                         )}
-                        title={
-                          v.source === "elevenlabs"
-                            ? "ElevenLabs neural voice"
-                            : v.localService
-                              ? "Installed on this device"
-                              : "Synthesised over the network"
-                        }
+                        title={v.localService ? "Installed on this device" : "Synthesised over the network"}
                       >
-                        {v.source === "elevenlabs" ? (
-                          <Sparkles className="size-4" />
-                        ) : v.localService ? (
-                          <HardDrive className="size-4" />
-                        ) : (
-                          <Wifi className="size-4" />
-                        )}
+                        {v.localService ? <HardDrive className="size-4" /> : <Wifi className="size-4" />}
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-medium text-foreground">
                           {v.name}
                         </span>
                         <span className="block text-xs text-muted-foreground">
-                          {v.source === "elevenlabs"
-                            ? [
-                                v.labels?.accent,
-                                v.labels?.gender,
-                                verifiedForLang ? `verified ${meta.label}` : "multilingual",
-                              ]
-                                .filter(Boolean)
-                                .join(" · ")
-                            : `${v.lang} · ${v.localService ? "on this device" : "network"}`}
+                          {v.lang} · {v.localService ? "on this device" : "network"}
                         </span>
                       </span>
                       {active && <Check className="size-4 shrink-0 text-primary" />}

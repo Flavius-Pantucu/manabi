@@ -5,6 +5,7 @@ import {
   getDefaultVoiceId,
   getElevenLabsApiKey,
   getElevenLabsModelId,
+  isAllowedVoiceId,
 } from "@/lib/tts/elevenlabs";
 
 export const runtime = "nodejs";
@@ -50,7 +51,10 @@ export const POST = route(async (req: Request) => {
   }
 
   const parsed = BodySchema.parse(await readJson(req));
-  const voiceId = parsed.voiceId ?? getDefaultVoiceId(parsed.lang);
+  const voiceId =
+    parsed.voiceId && isAllowedVoiceId(parsed.lang, parsed.voiceId)
+      ? parsed.voiceId
+      : getDefaultVoiceId(parsed.lang);
   const modelId = getElevenLabsModelId();
   const cacheKey = `${voiceId}:${modelId}:${parsed.lang}:${parsed.text}`;
 

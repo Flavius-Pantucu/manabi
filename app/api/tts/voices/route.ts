@@ -1,6 +1,7 @@
 import { ok, route } from "@/lib/api/respond";
+import { LANGUAGES } from "@/lib/language-utils";
 import {
-  fetchElevenLabsVoices,
+  getCuratedVoicesForLanguage,
   getDefaultVoiceId,
   getElevenLabsApiKey,
   getElevenLabsModelId,
@@ -11,38 +12,17 @@ export const dynamic = "force-dynamic";
 
 export const GET = route(async () => {
   const apiKey = getElevenLabsApiKey();
-  const defaultVoices = {
-    ja: getDefaultVoiceId("ja"),
-    es: getDefaultVoiceId("es"),
-    fr: getDefaultVoiceId("fr"),
-    it: getDefaultVoiceId("it"),
-  };
+  const defaultVoices = Object.fromEntries(
+    LANGUAGES.map((lang) => [lang, getDefaultVoiceId(lang)]),
+  );
+  const voicesByLang = Object.fromEntries(
+    LANGUAGES.map((lang) => [lang, getCuratedVoicesForLanguage(lang)]),
+  );
 
-  if (!apiKey) {
-    return ok({
-      configured: false,
-      modelId: getElevenLabsModelId(),
-      defaultVoices,
-      voices: [],
-    });
-  }
-
-  try {
-    const voices = await fetchElevenLabsVoices(apiKey);
-    return ok({
-      configured: true,
-      modelId: getElevenLabsModelId(),
-      defaultVoices,
-      voices,
-    });
-  } catch (err) {
-    console.error("ElevenLabs voices lookup error", err);
-    // Synthesis may still succeed using default voice IDs even if voices_read is restricted.
-    return ok({
-      configured: true,
-      modelId: getElevenLabsModelId(),
-      defaultVoices,
-      voices: [],
-    });
-  }
+  return ok({
+    configured: Boolean(apiKey),
+    modelId: getElevenLabsModelId(),
+    defaultVoices,
+    voicesByLang,
+  });
 });

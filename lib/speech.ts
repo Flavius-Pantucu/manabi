@@ -15,25 +15,22 @@ export interface VoiceOption {
   lang: string;
   localService: boolean;
   source: "elevenlabs" | "browser";
-  category?: string;
-  labels?: Record<string, string>;
-  verifiedLanguages?: string[];
+  gender?: "female" | "male";
+  voiceName?: string;
 }
 
-interface RemoteVoicePayload {
+interface CuratedVoicePayload {
   id: string;
-  name: string;
-  category?: string;
-  previewUrl?: string;
-  labels?: Record<string, string>;
-  verifiedLanguages?: string[];
+  label: string;
+  gender: "female" | "male";
+  voiceName: string;
 }
 
 interface VoicesApiResponse {
   configured: boolean;
   modelId?: string;
   defaultVoices?: Record<SpeechLanguage, string>;
-  voices?: RemoteVoicePayload[];
+  voicesByLang?: Record<SpeechLanguage, CuratedVoicePayload[]>;
 }
 
 const PREF_KEY = "manabi.voiceURI";
@@ -46,11 +43,28 @@ let elevenLabsState: "idle" | "loading" | "configured" | "unconfigured" = "idle"
 let elevenLabsModelId = "eleven_flash_v2_5";
 let elevenLabsDefaults: Record<SpeechLanguage, string> = {
   ja: "Xb7hH8MSUJpSbSDYk0k2",
-  es: "EXAVITQu4vr4xnSDxMaL",
+  es: "XrExE9yKIg1WjnnlVkGX",
   fr: "Xb7hH8MSUJpSbSDYk0k2",
   it: "Xb7hH8MSUJpSbSDYk0k2",
 };
-let elevenLabsVoices: RemoteVoicePayload[] = [];
+let elevenLabsVoicesByLang: Record<SpeechLanguage, CuratedVoicePayload[]> = {
+  ja: [
+    { id: "Xb7hH8MSUJpSbSDYk0k2", label: "Female", gender: "female", voiceName: "Alice" },
+    { id: "JBFqnCBsd6RMkjVDRZzb", label: "Male", gender: "male", voiceName: "George" },
+  ],
+  es: [
+    { id: "XrExE9yKIg1WjnnlVkGX", label: "Female", gender: "female", voiceName: "Matilda" },
+    { id: "cjVigY5qzO86Huf0OWal", label: "Male", gender: "male", voiceName: "Eric" },
+  ],
+  fr: [
+    { id: "Xb7hH8MSUJpSbSDYk0k2", label: "Female", gender: "female", voiceName: "Alice" },
+    { id: "JBFqnCBsd6RMkjVDRZzb", label: "Male", gender: "male", voiceName: "George" },
+  ],
+  it: [
+    { id: "Xb7hH8MSUJpSbSDYk0k2", label: "Female", gender: "female", voiceName: "Alice" },
+    { id: "JBFqnCBsd6RMkjVDRZzb", label: "Male", gender: "male", voiceName: "George" },
+  ],
+};
 
 let listeners: (() => void)[] = [];
 let bound = false;
@@ -110,7 +124,7 @@ async function loadElevenLabsVoices() {
     const data = (await res.json()) as VoicesApiResponse;
     if (data.modelId) elevenLabsModelId = data.modelId;
     if (data.defaultVoices) elevenLabsDefaults = data.defaultVoices;
-    elevenLabsVoices = data.voices ?? [];
+    if (data.voicesByLang) elevenLabsVoicesByLang = data.voicesByLang;
     elevenLabsState = data.configured ? "configured" : "unconfigured";
   } catch {
     elevenLabsState = "unconfigured";
@@ -175,51 +189,17 @@ function toBrowserVoiceOption(v: SpeechSynthesisVoice): VoiceOption {
   };
 }
 
-function toElevenLabsVoiceOption(
-  v: RemoteVoicePayload,
-  lang?: SpeechLanguage,
-): VoiceOption {
-  const verified = v.verifiedLanguages ?? [];
-  const supportsLang = lang ? verified.includes(lang) : false;
-  return {
+function listElevenLabsVoicesForLanguage(lang: SpeechLanguage): VoiceOption[] {
+  const curated = elevenLabsVoicesByLang[lang] ?? [];
+  return curated.slice(0, 2).map((v) => ({
     voiceURI: `${ELEVENLABS_URI_PREFIX}${v.id}`,
-    name: v.name,
-    lang: supportsLang && lang ? lang : verified[0] ?? v.labels?.language ?? "multilingual",
+    name: `${v.label} (${v.voiceName})`,
+    lang,
     localService: false,
     source: "elevenlabs",
-    category: v.category,
-    labels: v.labels,
-    verifiedLanguages: verified,
-  };
-}
-
-function listElevenLabsVoicesForLanguage(lang: SpeechLanguage): VoiceOption[] {
-  const defaultId = elevenLabsDefaults[lang];
-  if (elevenLabsVoices.length === 0) {
-    return [
-      {
-        voiceURI: `${ELEVENLABS_URI_PREFIX}${defaultId}`,
-        name: "ElevenLabs Default",
-        lang,
-        localService: false,
-        source: "elevenlabs",
-        verifiedLanguages: [lang],
-      },
-    ];
-  }
-
-  const score = (v: RemoteVoicePayload) => {
-    let s = 0;
-    if (v.id === defaultId) s += 1000;
-    if (v.verifiedLanguages?.includes(lang)) s += 200;
-    if (v.labels?.use_case === "informative_educational") s += 30;
-    if (v.labels?.use_case === "conversational") s += 20;
-    return s;
-  };
-
-  return [...elevenLabsVoices]
-    .sort((a, b) => score(b) - score(a) || a.name.localeCompare(b.name))
-    .map((v) => toElevenLabsVoiceOption(v, lang));
+    gender: v.gender,
+    voiceName: v.voiceName,
+  }));
 }
 
 /** Matches ja, ja-JP, ja_JP and regional extensions; never en-*. */
@@ -256,17 +236,17 @@ function listBrowserVoicesForLanguage(lang: SpeechLanguage): VoiceOption[] {
     .map(toBrowserVoiceOption);
 }
 
-/** Every voice available — ElevenLabs voices first when configured, plus device voices. */
+/** Every voice available — curated ElevenLabs voices when configured, else browser voices. */
 export function allVoices(): VoiceOption[] {
   bind();
-  const el =
-    elevenLabsState === "configured"
-      ? elevenLabsVoices.map((v) => toElevenLabsVoiceOption(v))
-      : [];
-  const local = [...refreshBrowserVoices()]
+  if (elevenLabsState === "configured") {
+    return (["ja", "es", "fr", "it"] as SpeechLanguage[]).flatMap((l) =>
+      listElevenLabsVoicesForLanguage(l),
+    );
+  }
+  return [...refreshBrowserVoices()]
     .sort((a, b) => a.lang.localeCompare(b.lang) || a.name.localeCompare(b.name))
     .map(toBrowserVoiceOption);
-  return [...el, ...local];
 }
 
 export function listVoicesForLanguage(lang: SpeechLanguage = "ja"): VoiceOption[] {
@@ -338,16 +318,14 @@ export function setRate(r: number) {
 
 function resolveElevenLabsVoiceId(lang: SpeechLanguage): string {
   const pref = getPreferredVoiceURI(lang);
+  const curated = elevenLabsVoicesByLang[lang] ?? [];
   if (pref?.startsWith(ELEVENLABS_URI_PREFIX)) {
     const id = pref.slice(ELEVENLABS_URI_PREFIX.length);
-    if (
-      elevenLabsVoices.length === 0 ||
-      elevenLabsVoices.some((v) => v.id === id)
-    ) {
+    if (curated.some((v) => v.id === id)) {
       return id;
     }
   }
-  return elevenLabsDefaults[lang];
+  return curated[0]?.id ?? elevenLabsDefaults[lang];
 }
 
 export function resolveVoice(lang: SpeechLanguage = "ja"): SpeechSynthesisVoice | undefined {
