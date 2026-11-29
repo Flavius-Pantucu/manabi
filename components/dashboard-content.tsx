@@ -35,6 +35,7 @@ import { Button } from "@/components/ui/button";
 import { PlacementDialog } from "@/components/placement-dialog";
 import { SpeakButton } from "@/components/speak-button";
 import { PolyglotBridgePill } from "@/components/polyglot-bridge-pill";
+import { LanguageFlag } from "@/components/language-flag";
 import { useLearning } from "@/lib/learning-context";
 import { useAppDispatch } from "@/lib/store/hooks";
 import { gradeCard } from "@/lib/store/features/srs-slice";
@@ -286,7 +287,7 @@ export function DashboardContent() {
       <div className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 shadow-e1 sm:flex-row sm:items-center sm:justify-between md:p-6">
         <div className="min-w-0">
           <div className="mb-1 flex flex-wrap items-center gap-2 text-xs font-medium text-muted-foreground">
-            <span aria-hidden="true">{meta.flag}</span>
+            <LanguageFlag lang={language} />
             <span lang={language} className={language === "ja" ? "font-jp text-foreground" : "text-foreground"}>
               {meta.nativeLabel}
             </span>

@@ -3,6 +3,7 @@
 import { Globe2, Volume2, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { LANGUAGE_META } from "@/lib/language-utils";
+import { LanguageFlag } from "@/components/language-flag";
 import { speak } from "@/lib/speech";
 import type { RelatedWord } from "@/lib/content/cross-links";
 
@@ -57,7 +58,7 @@ export function PolyglotBridgePill({
                   : "border-border bg-card text-foreground",
               )}
             >
-              <span aria-hidden="true">{meta.flag}</span>
+              <LanguageFlag lang={lang} />
               <span
                 lang={lang}
                 className={cn("font-medium", lang === "ja" && "font-jp")}

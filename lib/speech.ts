@@ -1,72 +1,93 @@
 "use client";
 
 /**
- * Japanese speech, and an honest answer when it isn't available.
- *
- * Two things go wrong with `speechSynthesis` and Japanese, and both produce the
- * same symptom — text read aloud in an English voice:
- *
- *  1. **No voice assigned.** If `utterance.voice` is left unset the browser
- *     picks the system default, which reads Japanese with English phonetics.
- *     Setting `utterance.lang = "ja-JP"` alone does NOT prevent this.
- *  2. **A network voice that fails.** Voices with `localService === false`
- *     (notably "Google 日本語" in Chrome) are synthesised server-side. If that
- *     request is blocked, offline, or slow, Chrome falls back to the local
- *     default voice — again, English — without raising an error.
- *
- * So: we never speak without an explicit Japanese voice, we prefer local
- * voices over network ones, and the voice object is resolved fresh on every
- * call because stale `SpeechSynthesisVoice` references are also discarded by
- * Chrome in favour of the default.
+ * Speech playback powered by ElevenLabs (`/api/tts`), with browser
+ * `speechSynthesis` fallback when ElevenLabs is not configured or unavailable.
  */
 
+export type SpeechLanguage = "es" | "fr" | "it" | "ja";
 export type VoiceStatus = "unsupported" | "pending" | "available" | "none";
+export type TtsProvider = "pending" | "elevenlabs" | "browser";
+
+export interface VoiceOption {
+  voiceURI: string;
+  name: string;
+  lang: string;
+  localService: boolean;
+  source: "elevenlabs" | "browser";
+  category?: string;
+  labels?: Record<string, string>;
+  verifiedLanguages?: string[];
+}
+
+interface RemoteVoicePayload {
+  id: string;
+  name: string;
+  category?: string;
+  previewUrl?: string;
+  labels?: Record<string, string>;
+  verifiedLanguages?: string[];
+}
+
+interface VoicesApiResponse {
+  configured: boolean;
+  modelId?: string;
+  defaultVoices?: Record<SpeechLanguage, string>;
+  voices?: RemoteVoicePayload[];
+}
 
 const PREF_KEY = "manabi.voiceURI";
 const RATE_KEY = "manabi.voiceRate";
+const ELEVENLABS_URI_PREFIX = "elevenlabs:";
+const MAX_CLIENT_CACHE = 150;
 
-let cached: SpeechSynthesisVoice[] = [];
+let browserVoices: SpeechSynthesisVoice[] = [];
+let elevenLabsState: "idle" | "loading" | "configured" | "unconfigured" = "idle";
+let elevenLabsModelId = "eleven_flash_v2_5";
+let elevenLabsDefaults: Record<SpeechLanguage, string> = {
+  ja: "Xb7hH8MSUJpSbSDYk0k2",
+  es: "EXAVITQu4vr4xnSDxMaL",
+  fr: "Xb7hH8MSUJpSbSDYk0k2",
+  it: "Xb7hH8MSUJpSbSDYk0k2",
+};
+let elevenLabsVoices: RemoteVoicePayload[] = [];
+
 let listeners: (() => void)[] = [];
 let bound = false;
 let polling = false;
+
+let playbackSeq = 0;
+let activeAudio: HTMLAudioElement | null = null;
+const blobUrlCache = new Map<string, string>();
+const inflightFetches = new Map<string, Promise<string>>();
 
 function synth(): SpeechSynthesis | null {
   if (typeof window === "undefined") return null;
   return window.speechSynthesis ?? null;
 }
 
-function refresh(): SpeechSynthesisVoice[] {
-  const s = synth();
-  if (!s) return [];
-  const v = s.getVoices();
-  if (v.length) cached = v;
-  return cached;
-}
-
 function notify() {
   listeners.forEach((f) => f());
 }
 
-/**
- * `voiceschanged` is not dependable.
- *
- * Chrome populates the voice list asynchronously and fires the event once — if
- * a listener attaches after that, it never fires again and `getVoices()` may
- * still have returned `[]` on the first read. Safari sometimes never fires it
- * at all. So we poll alongside the event and stop as soon as voices appear.
- */
-function startPolling() {
+function refreshBrowserVoices(): SpeechSynthesisVoice[] {
+  const s = synth();
+  if (!s) return [];
+  const v = s.getVoices();
+  if (v.length) browserVoices = v;
+  return browserVoices;
+}
+
+function startBrowserPolling() {
   const s = synth();
   if (polling || !s) return;
   polling = true;
   let tries = 0;
   const tick = () => {
-    const before = cached.length;
-    refresh();
-    if (cached.length !== before) notify();
-    // ~5s of attempts, backing off. Voice lists that are going to arrive have
-    // always arrived well inside that.
-    if (cached.length === 0 && ++tries < 25) {
+    const before = browserVoices.length;
+    refreshBrowserVoices();
+    if (browserVoices.length !== before) notify();
+    if (browserVoices.length === 0 && ++tries < 25) {
       setTimeout(tick, tries < 10 ? 100 : 300);
     } else {
       polling = false;
@@ -75,44 +96,139 @@ function startPolling() {
   tick();
 }
 
+async function loadElevenLabsVoices() {
+  if (typeof window === "undefined") return;
+  if (elevenLabsState === "loading" || elevenLabsState === "configured") return;
+  elevenLabsState = "loading";
+  try {
+    const res = await fetch("/api/tts/voices", { cache: "no-store" });
+    if (!res.ok) {
+      elevenLabsState = "unconfigured";
+      notify();
+      return;
+    }
+    const data = (await res.json()) as VoicesApiResponse;
+    if (data.modelId) elevenLabsModelId = data.modelId;
+    if (data.defaultVoices) elevenLabsDefaults = data.defaultVoices;
+    elevenLabsVoices = data.voices ?? [];
+    elevenLabsState = data.configured ? "configured" : "unconfigured";
+  } catch {
+    elevenLabsState = "unconfigured";
+  }
+  notify();
+}
+
 function bind() {
-  const s = synth();
-  if (bound || !s) return;
-  bound = true;
-  s.addEventListener("voiceschanged", () => {
-    refresh();
-    notify();
-  });
-  refresh();
-  if (cached.length === 0) startPolling();
+  if (typeof window === "undefined") return;
+  if (!bound) {
+    bound = true;
+    const s = synth();
+    if (s) {
+      s.addEventListener("voiceschanged", () => {
+        refreshBrowserVoices();
+        notify();
+      });
+      refreshBrowserVoices();
+      if (browserVoices.length === 0) startBrowserPolling();
+    }
+    void loadElevenLabsVoices();
+  }
+}
+
+export function refreshVoices(): void {
+  bind();
+  if (elevenLabsState !== "loading") {
+    elevenLabsState = "idle";
+    void loadElevenLabsVoices();
+  }
+  refreshBrowserVoices();
+  notify();
 }
 
 export function onVoicesReady(fn: () => void): () => void {
   bind();
-  if (cached.length === 0) startPolling();
+  if (browserVoices.length === 0) startBrowserPolling();
   listeners.push(fn);
   return () => {
     listeners = listeners.filter((f) => f !== fn);
   };
 }
 
-/** Every voice the browser reports — for diagnostics when none are Japanese. */
-export function allVoices(): SpeechSynthesisVoice[] {
+export function getTtsProvider(): TtsProvider {
   bind();
-  return [...refresh()].sort((a, b) => a.lang.localeCompare(b.lang) || a.name.localeCompare(b.name));
+  if (elevenLabsState === "configured") return "elevenlabs";
+  if (elevenLabsState === "unconfigured") return "browser";
+  return "pending";
+}
+
+export function getElevenLabsModelName(): string {
+  return elevenLabsModelId;
+}
+
+function toBrowserVoiceOption(v: SpeechSynthesisVoice): VoiceOption {
+  return {
+    voiceURI: v.voiceURI,
+    name: v.name,
+    lang: v.lang,
+    localService: v.localService,
+    source: "browser",
+  };
+}
+
+function toElevenLabsVoiceOption(
+  v: RemoteVoicePayload,
+  lang?: SpeechLanguage,
+): VoiceOption {
+  const verified = v.verifiedLanguages ?? [];
+  const supportsLang = lang ? verified.includes(lang) : false;
+  return {
+    voiceURI: `${ELEVENLABS_URI_PREFIX}${v.id}`,
+    name: v.name,
+    lang: supportsLang && lang ? lang : verified[0] ?? v.labels?.language ?? "multilingual",
+    localService: false,
+    source: "elevenlabs",
+    category: v.category,
+    labels: v.labels,
+    verifiedLanguages: verified,
+  };
+}
+
+function listElevenLabsVoicesForLanguage(lang: SpeechLanguage): VoiceOption[] {
+  const defaultId = elevenLabsDefaults[lang];
+  if (elevenLabsVoices.length === 0) {
+    return [
+      {
+        voiceURI: `${ELEVENLABS_URI_PREFIX}${defaultId}`,
+        name: "ElevenLabs Default",
+        lang,
+        localService: false,
+        source: "elevenlabs",
+        verifiedLanguages: [lang],
+      },
+    ];
+  }
+
+  const score = (v: RemoteVoicePayload) => {
+    let s = 0;
+    if (v.id === defaultId) s += 1000;
+    if (v.verifiedLanguages?.includes(lang)) s += 200;
+    if (v.labels?.use_case === "informative_educational") s += 30;
+    if (v.labels?.use_case === "conversational") s += 20;
+    return s;
+  };
+
+  return [...elevenLabsVoices]
+    .sort((a, b) => score(b) - score(a) || a.name.localeCompare(b.name))
+    .map((v) => toElevenLabsVoiceOption(v, lang));
 }
 
 /** Matches ja, ja-JP, ja_JP and regional extensions; never en-*. */
 const IS_JA = /^ja(-|_|$)/i;
-/** Matches es, es-ES, es-MX, es-419, etc. */
 const IS_ES = /^es(-|_|$)/i;
-/** Matches fr, fr-FR, fr-CA, etc. */
 const IS_FR = /^fr(-|_|$)/i;
-/** Matches it, it-IT, it-CH, etc. */
 const IS_IT = /^it(-|_|$)/i;
 
-export function listVoicesForLanguage(lang: "es" | "fr" | "it" | "ja" = "ja"): SpeechSynthesisVoice[] {
-  bind();
+function listBrowserVoicesForLanguage(lang: SpeechLanguage): VoiceOption[] {
   const re = lang === "es" ? IS_ES : lang === "fr" ? IS_FR : lang === "it" ? IS_IT : IS_JA;
   const preferredRe =
     lang === "es"
@@ -134,29 +250,55 @@ export function listVoicesForLanguage(lang: "es" | "fr" | "it" | "ja" = "ja"): S
     return s;
   };
 
-  return refresh()
+  return refreshBrowserVoices()
     .filter((v) => re.test(v.lang))
-    .sort((a, b) => score(b) - score(a) || a.name.localeCompare(b.name));
+    .sort((a, b) => score(b) - score(a) || a.name.localeCompare(b.name))
+    .map(toBrowserVoiceOption);
 }
 
-export function listJapaneseVoices(): SpeechSynthesisVoice[] {
+/** Every voice available — ElevenLabs voices first when configured, plus device voices. */
+export function allVoices(): VoiceOption[] {
+  bind();
+  const el =
+    elevenLabsState === "configured"
+      ? elevenLabsVoices.map((v) => toElevenLabsVoiceOption(v))
+      : [];
+  const local = [...refreshBrowserVoices()]
+    .sort((a, b) => a.lang.localeCompare(b.lang) || a.name.localeCompare(b.name))
+    .map(toBrowserVoiceOption);
+  return [...el, ...local];
+}
+
+export function listVoicesForLanguage(lang: SpeechLanguage = "ja"): VoiceOption[] {
+  bind();
+  if (elevenLabsState === "configured") {
+    return listElevenLabsVoicesForLanguage(lang);
+  }
+  return listBrowserVoicesForLanguage(lang);
+}
+
+export function listJapaneseVoices(): VoiceOption[] {
   return listVoicesForLanguage("ja");
 }
 
 export function voiceStatus(): VoiceStatus {
-  if (!synth()) return "unsupported";
   bind();
-  const all = refresh();
+  if (elevenLabsState === "configured") return "available";
+  if (elevenLabsState === "idle" || elevenLabsState === "loading") {
+    return "pending";
+  }
+  if (!synth()) return "unsupported";
+  const all = refreshBrowserVoices();
   if (all.length === 0) return "pending";
   return listJapaneseVoices().length > 0 ? "available" : "none";
 }
 
 // ── preference ──────────────────────────────────────────────────────────────
 
-const prefKey = (lang: "es" | "fr" | "it" | "ja" = "ja") =>
+const prefKey = (lang: SpeechLanguage = "ja") =>
   lang === "ja" ? PREF_KEY : `${PREF_KEY}.${lang}`;
 
-export function getPreferredVoiceURI(lang: "es" | "fr" | "it" | "ja" = "ja"): string | null {
+export function getPreferredVoiceURI(lang: SpeechLanguage = "ja"): string | null {
   try {
     return localStorage.getItem(prefKey(lang));
   } catch {
@@ -166,7 +308,7 @@ export function getPreferredVoiceURI(lang: "es" | "fr" | "it" | "ja" = "ja"): st
 
 export function setPreferredVoiceURI(
   uri: string | null,
-  lang: "es" | "fr" | "it" | "ja" = "ja",
+  lang: SpeechLanguage = "ja",
 ) {
   try {
     if (uri) localStorage.setItem(prefKey(lang), uri);
@@ -174,7 +316,7 @@ export function setPreferredVoiceURI(
   } catch {
     /* private mode — the session default still applies */
   }
-  listeners.forEach((f) => f());
+  notify();
 }
 
 export function getRate(): number {
@@ -194,23 +336,32 @@ export function setRate(r: number) {
   }
 }
 
-/**
- * Resolve the voice to use, fresh, on every call.
- *
- * Order: the learner's explicit choice, then a local ja-JP voice, then any
- * local Japanese voice, then a network one as a last resort.
- */
-export function resolveVoice(lang: "es" | "fr" | "it" | "ja" = "ja"): SpeechSynthesisVoice | undefined {
-  const list = listVoicesForLanguage(lang);
+function resolveElevenLabsVoiceId(lang: SpeechLanguage): string {
+  const pref = getPreferredVoiceURI(lang);
+  if (pref?.startsWith(ELEVENLABS_URI_PREFIX)) {
+    const id = pref.slice(ELEVENLABS_URI_PREFIX.length);
+    if (
+      elevenLabsVoices.length === 0 ||
+      elevenLabsVoices.some((v) => v.id === id)
+    ) {
+      return id;
+    }
+  }
+  return elevenLabsDefaults[lang];
+}
+
+export function resolveVoice(lang: SpeechLanguage = "ja"): SpeechSynthesisVoice | undefined {
+  const list = listBrowserVoicesForLanguage(lang);
   if (!list.length) return undefined;
 
   const pref = getPreferredVoiceURI(lang);
-  if (pref) {
-    const match = list.find((v) => v.voiceURI === pref);
+  const raw = refreshBrowserVoices();
+  if (pref && !pref.startsWith(ELEVENLABS_URI_PREFIX)) {
+    const match = raw.find((v) => v.voiceURI === pref);
     if (match) return match;
   }
-  // listVoicesForLanguage already sorts highest-quality voices first
-  return list[0];
+  const firstURI = list[0]?.voiceURI;
+  return raw.find((v) => v.voiceURI === firstURI);
 }
 
 /** True when the only Japanese voices available are synthesised over the network. */
@@ -223,22 +374,77 @@ export function onlyNetworkVoices(): boolean {
 
 export interface SpeakOptions {
   rate?: number;
-  lang?: "es" | "fr" | "it" | "ja";
+  lang?: SpeechLanguage;
   onEnd?: () => void;
   onUnavailable?: () => void;
 }
 
-/**
- * Speak text in the selected language. Synchronous by design — going through `await`
- * first breaks the user-gesture context Safari and Chrome require.
- */
-export function speak(text: string, opts: SpeakOptions = {}): boolean {
+function stopCurrentAudio() {
+  if (activeAudio) {
+    activeAudio.onended = null;
+    activeAudio.onerror = null;
+    activeAudio.pause();
+    activeAudio.removeAttribute("src");
+    activeAudio.load();
+    activeAudio = null;
+  }
+}
+
+function cacheBlobUrl(key: string, url: string) {
+  if (blobUrlCache.size >= MAX_CLIENT_CACHE) {
+    const oldestKey = blobUrlCache.keys().next().value;
+    if (oldestKey) {
+      const oldestUrl = blobUrlCache.get(oldestKey);
+      blobUrlCache.delete(oldestKey);
+      if (oldestUrl) URL.revokeObjectURL(oldestUrl);
+    }
+  }
+  blobUrlCache.set(key, url);
+}
+
+async function fetchElevenLabsAudioUrl(
+  text: string,
+  lang: SpeechLanguage,
+  voiceId: string,
+): Promise<string> {
+  const key = `${lang}:${voiceId}:${text}`;
+  const cached = blobUrlCache.get(key);
+  if (cached) {
+    blobUrlCache.delete(key);
+    blobUrlCache.set(key, cached);
+    return cached;
+  }
+
+  const inflight = inflightFetches.get(key);
+  if (inflight) return inflight;
+
+  const task = (async () => {
+    const res = await fetch("/api/tts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, lang, voiceId }),
+    });
+    if (!res.ok) {
+      throw new Error(`TTS HTTP ${res.status}`);
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    cacheBlobUrl(key, url);
+    return url;
+  })().finally(() => {
+    inflightFetches.delete(key);
+  });
+
+  inflightFetches.set(key, task);
+  return task;
+}
+
+function speakWithBrowser(text: string, opts: SpeakOptions = {}): boolean {
   const s = synth();
   if (!s) {
     opts.onUnavailable?.();
     return false;
   }
-  bind();
 
   const lang = opts.lang ?? "ja";
   const voice = resolveVoice(lang);
@@ -276,7 +482,66 @@ export function speak(text: string, opts: SpeakOptions = {}): boolean {
   return true;
 }
 
+/**
+ * Speak text using ElevenLabs (with browser speechSynthesis fallback when
+ * ElevenLabs is not configured or fails).
+ */
+export function speak(text: string, opts: SpeakOptions = {}): boolean {
+  if (typeof window === "undefined") return false;
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+
+  bind();
+  const lang = opts.lang ?? "ja";
+  const rate = Math.min(1.2, Math.max(0.5, opts.rate ?? getRate()));
+
+  playbackSeq += 1;
+  const mySeq = playbackSeq;
+
+  stopCurrentAudio();
+  synth()?.cancel();
+
+  if (elevenLabsState === "unconfigured") {
+    return speakWithBrowser(trimmed, opts);
+  }
+
+  // Create Audio synchronously inside the click gesture so Safari preserves playback permission.
+  const audio = new Audio();
+  audio.preload = "auto";
+  activeAudio = audio;
+
+  const voiceId = resolveElevenLabsVoiceId(lang);
+
+  void fetchElevenLabsAudioUrl(trimmed, lang, voiceId)
+    .then(async (url) => {
+      if (mySeq !== playbackSeq || activeAudio !== audio) return;
+      audio.src = url;
+      audio.playbackRate = rate;
+      audio.preservesPitch = true;
+      audio.onended = () => {
+        if (activeAudio === audio) activeAudio = null;
+        opts.onEnd?.();
+      };
+      audio.onerror = () => {
+        if (activeAudio === audio) activeAudio = null;
+        if (mySeq === playbackSeq) {
+          speakWithBrowser(trimmed, opts);
+        }
+      };
+      await audio.play();
+    })
+    .catch(() => {
+      if (mySeq !== playbackSeq) return;
+      if (activeAudio === audio) activeAudio = null;
+      speakWithBrowser(trimmed, opts);
+    });
+
+  return true;
+}
+
 export function stopSpeaking() {
+  playbackSeq += 1;
+  stopCurrentAudio();
   synth()?.cancel();
 }
 

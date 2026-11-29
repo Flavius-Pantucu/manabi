@@ -1,40 +1,40 @@
 {
-  "generated": "2026-11-28T21:24:35Z",
+  "generated": "2026-11-29T21:07:00Z",
   "levels": {
     "N5": {
-      "vocab": 60,
+      "vocab": 204,
       "kanji": 0,
-      "verbs": 10,
-      "grammar": 4,
-      "reading": 1
+      "verbs": 35,
+      "grammar": 13,
+      "reading": 4
     },
     "N4": {
-      "vocab": 40,
+      "vocab": 202,
       "kanji": 0,
-      "verbs": 8,
-      "grammar": 4,
-      "reading": 1
+      "verbs": 35,
+      "grammar": 13,
+      "reading": 4
     },
     "N3": {
-      "vocab": 32,
+      "vocab": 210,
       "kanji": 0,
-      "verbs": 6,
-      "grammar": 4,
-      "reading": 1
+      "verbs": 34,
+      "grammar": 13,
+      "reading": 4
     },
     "N2": {
-      "vocab": 26,
+      "vocab": 210,
       "kanji": 0,
-      "verbs": 6,
-      "grammar": 3,
-      "reading": 1
+      "verbs": 34,
+      "grammar": 12,
+      "reading": 4
     },
     "N1": {
-      "vocab": 22,
+      "vocab": 209,
       "kanji": 0,
-      "verbs": 6,
-      "grammar": 2,
-      "reading": 1
+      "verbs": 35,
+      "grammar": 12,
+      "reading": 4
     }
   }
 }

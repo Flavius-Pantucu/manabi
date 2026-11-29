@@ -40,6 +40,7 @@ import { clearSyncState } from "@/lib/sync/client";
 import { useLearning } from "@/lib/learning-context";
 import { type Language } from "@/lib/language-context";
 import { AvatarBadge, useAuthPrompt } from "@/components/app-shell";
+import { LanguageFlag } from "@/components/language-flag";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -706,7 +707,11 @@ export default function ProfilePage() {
                     : "text-muted-foreground hover:text-foreground",
                 )}
               >
-                <span aria-hidden="true">{opt.flag}</span>
+                {opt.id === "all" ? (
+                  <span aria-hidden="true">{opt.flag}</span>
+                ) : (
+                  <LanguageFlag lang={opt.id} />
+                )}
                 <span>{opt.label}</span>
               </button>
             );
@@ -759,9 +764,7 @@ export default function ProfilePage() {
               >
                 <div className="mb-3 flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <span className="text-lg" aria-hidden="true">
-                      {meta.flag}
-                    </span>
+                    <LanguageFlag lang={l.lang} />
                     <h3 className="font-semibold text-foreground">
                       {meta.label}
                     </h3>

@@ -84,7 +84,7 @@ function Passage({ p, language }: { p: ReadingPassage; language: Language }) {
           <p
             lang={language}
             className={cn(
-              "text-lg leading-loose text-foreground",
+              "whitespace-pre-line text-lg leading-loose text-foreground",
               language === "ja" && "font-jp",
             )}
           >
@@ -92,7 +92,7 @@ function Passage({ p, language }: { p: ReadingPassage; language: Language }) {
           </p>
 
           {showTranslation && (
-            <p className="rounded-lg bg-muted px-3 py-2.5 text-sm leading-relaxed text-muted-foreground">
+            <p className="whitespace-pre-line rounded-lg bg-muted px-3 py-2.5 text-sm leading-relaxed text-muted-foreground">
               {p.translation}
             </p>
           )}
@@ -160,11 +160,16 @@ function Passage({ p, language }: { p: ReadingPassage; language: Language }) {
       {p.questions.length > 0 && (
         <Card>
           <CardContent className="flex flex-col gap-4 py-5">
-            <p className="text-sm font-semibold text-foreground">Comprehension</p>
+            <div className="flex items-center justify-between">
+              <p className="text-sm font-semibold text-foreground">Comprehension</p>
+              <span className="text-xs text-muted-foreground">
+                {p.questions.length} question{p.questions.length === 1 ? "" : "s"}
+              </span>
+            </div>
             {p.questions.map((q, qi) => (
               <div key={qi} className="flex flex-col gap-2">
-                <p lang={language} className={cn("text-sm text-foreground", language === "ja" && "font-jp")}>
-                  {q.question}
+                <p lang={language} className={cn("text-sm font-medium text-foreground", language === "ja" && "font-jp")}>
+                  {qi + 1}. {q.question}
                 </p>
                 <div className="grid gap-1.5 sm:grid-cols-2">
                   {q.options.map((opt, oi) => {

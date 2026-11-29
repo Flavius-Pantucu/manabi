@@ -37,6 +37,7 @@ import {
   onVoicesReady,
   getPreferredVoiceURI,
   setPreferredVoiceURI,
+  type VoiceOption,
 } from "@/lib/speech";
 import { answerMatches } from "@/lib/srs/romaji";
 import { triggerSakura } from "@/lib/confetti";
@@ -74,7 +75,7 @@ export function ListeningContent() {
   const { data: vocab, loading, error } = useLevelContent(level, loadVocab);
 
   // Voice list & selection
-  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [voices, setVoices] = useState<VoiceOption[]>([]);
   const [voicesLoaded, setVoicesLoaded] = useState(false);
   const [selectedVoiceURI, setSelectedVoiceURI] = useState<string>("");
 

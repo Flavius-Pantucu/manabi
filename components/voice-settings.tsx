@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import {
-  Volume2, TriangleAlert, Check, Wifi, HardDrive, RefreshCw, ChevronDown,
+  Volume2, TriangleAlert, Check, Wifi, HardDrive, RefreshCw, ChevronDown, Sparkles,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -13,7 +13,8 @@ import { useLanguage } from "@/lib/language-context";
 import { LANGUAGE_META } from "@/lib/language-utils";
 import {
   listVoicesForLanguage, allVoices, getPreferredVoiceURI, setPreferredVoiceURI,
-  getRate, setRate, onVoicesReady, speak,
+  getRate, setRate, onVoicesReady, speak, refreshVoices, getTtsProvider,
+  getElevenLabsModelName, type VoiceOption, type TtsProvider,
 } from "@/lib/speech";
 
 export function VoiceSettings() {
@@ -21,8 +22,9 @@ export function VoiceSettings() {
   const meta = LANGUAGE_META[language];
   const sample = meta.sampleAudio;
 
-  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
-  const [every, setEvery] = useState<SpeechSynthesisVoice[]>([]);
+  const [voices, setVoices] = useState<VoiceOption[]>([]);
+  const [every, setEvery] = useState<VoiceOption[]>([]);
+  const [provider, setProvider] = useState<TtsProvider>("pending");
   const [pref, setPref] = useState<string | null>(null);
   const [rate, setRateState] = useState(0.9);
   const [networkOnly, setNetworkOnly] = useState(false);
@@ -30,11 +32,15 @@ export function VoiceSettings() {
   const [showAll, setShowAll] = useState(false);
 
   const sync = useCallback(() => {
+    const p = getTtsProvider();
     const langVoices = listVoicesForLanguage(language);
+    setProvider(p);
     setVoices(langVoices);
     setEvery(allVoices());
     setPref(getPreferredVoiceURI(language));
-    setNetworkOnly(langVoices.length > 0 && langVoices.every((v) => !v.localService));
+    setNetworkOnly(
+      p === "browser" && langVoices.length > 0 && langVoices.every((v) => !v.localService),
+    );
   }, [language]);
 
   useEffect(() => {
@@ -52,7 +58,9 @@ export function VoiceSettings() {
     speak(sample, { lang: language, rate, onUnavailable: () => setFailed(true) });
   };
 
-  const supported = typeof window !== "undefined" && "speechSynthesis" in window;
+  const isElevenLabs = provider === "elevenlabs";
+  const supported =
+    isElevenLabs || (typeof window !== "undefined" && "speechSynthesis" in window);
   const noneAtAll = every.length === 0;
   const langPrefix = new RegExp(`^${language}(-|_|$)`, "i");
 
@@ -66,31 +74,59 @@ export function VoiceSettings() {
       </CardHeader>
       <CardContent className="flex flex-col gap-5">
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border border-border bg-muted px-3 py-2.5">
-          <span className="text-sm">
-            <span className="text-muted-foreground">Voices detected: </span>
-            <span data-numeric className="font-semibold text-foreground">{every.length}</span>
-          </span>
-          <span className="text-sm">
-            <span className="text-muted-foreground">{meta.label}: </span>
-            <span
-              data-numeric
-              className={cn(
-                "font-semibold",
-                voices.length ? "text-matsuba" : "text-shu",
-              )}
-            >
-              {voices.length}
-            </span>
-          </span>
+          {isElevenLabs ? (
+            <>
+              <span className="flex items-center gap-1.5 text-sm">
+                <Sparkles className="size-3.5 text-primary" />
+                <span className="text-muted-foreground">Engine: </span>
+                <span className="font-semibold text-foreground">ElevenLabs</span>
+              </span>
+              <span className="text-sm">
+                <span className="text-muted-foreground">Voices: </span>
+                <span data-numeric className="font-semibold text-matsuba">
+                  {voices.length}
+                </span>
+              </span>
+              <span className="text-xs text-muted-foreground font-mono">
+                {getElevenLabsModelName()}
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="text-sm">
+                <span className="text-muted-foreground">Voices detected: </span>
+                <span data-numeric className="font-semibold text-foreground">{every.length}</span>
+              </span>
+              <span className="text-sm">
+                <span className="text-muted-foreground">{meta.label}: </span>
+                <span
+                  data-numeric
+                  className={cn(
+                    "font-semibold",
+                    voices.length ? "text-matsuba" : "text-shu",
+                  )}
+                >
+                  {voices.length}
+                </span>
+              </span>
+            </>
+          )}
           <button
-            onClick={sync}
+            onClick={() => {
+              refreshVoices();
+              sync();
+            }}
             className="ml-auto flex items-center gap-1.5 text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
           >
             <RefreshCw className="size-3" /> Rescan
           </button>
         </div>
 
-        {!supported ? (
+        {isElevenLabs ? (
+          <p className="text-sm text-muted-foreground">
+            Powered by ElevenLabs neural speech. Tap any voice to hear the {meta.label} sample and set it as your default.
+          </p>
+        ) : !supported ? (
           <p className="flex items-start gap-2 rounded-lg border border-kincha/40 bg-kincha/10 px-3 py-2.5 text-sm text-foreground">
             <TriangleAlert className="mt-0.5 size-4 shrink-0 text-kincha" />
             <span>This browser does not support Web Speech synthesis.</span>
@@ -126,10 +162,13 @@ export function VoiceSettings() {
 
         {voices.length > 0 && (
           <div className="flex flex-col gap-2">
-            <p className="text-sm font-medium text-foreground">{meta.label} voices</p>
-            <ul className="flex flex-col gap-1.5">
+            <p className="text-sm font-medium text-foreground">
+              {isElevenLabs ? `ElevenLabs voices (${meta.label})` : `${meta.label} voices`}
+            </p>
+            <ul className="flex max-h-80 flex-col gap-1.5 overflow-y-auto pr-0.5">
               {voices.map((v) => {
                 const active = pref === v.voiceURI;
+                const verifiedForLang = v.verifiedLanguages?.includes(language);
                 return (
                   <li key={v.voiceURI}>
                     <button
@@ -144,20 +183,42 @@ export function VoiceSettings() {
                       <span
                         className={cn(
                           "flex size-8 shrink-0 items-center justify-center rounded-md",
-                          v.localService
-                            ? "bg-matsuba/12 text-matsuba"
-                            : "bg-kincha/12 text-kincha",
+                          v.source === "elevenlabs"
+                            ? "bg-primary/12 text-primary"
+                            : v.localService
+                              ? "bg-matsuba/12 text-matsuba"
+                              : "bg-kincha/12 text-kincha",
                         )}
-                        title={v.localService ? "Installed on this device" : "Synthesised over the network"}
+                        title={
+                          v.source === "elevenlabs"
+                            ? "ElevenLabs neural voice"
+                            : v.localService
+                              ? "Installed on this device"
+                              : "Synthesised over the network"
+                        }
                       >
-                        {v.localService ? <HardDrive className="size-4" /> : <Wifi className="size-4" />}
+                        {v.source === "elevenlabs" ? (
+                          <Sparkles className="size-4" />
+                        ) : v.localService ? (
+                          <HardDrive className="size-4" />
+                        ) : (
+                          <Wifi className="size-4" />
+                        )}
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-medium text-foreground">
                           {v.name}
                         </span>
                         <span className="block text-xs text-muted-foreground">
-                          {v.lang} · {v.localService ? "on this device" : "network"}
+                          {v.source === "elevenlabs"
+                            ? [
+                                v.labels?.accent,
+                                v.labels?.gender,
+                                verifiedForLang ? `verified ${meta.label}` : "multilingual",
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")
+                            : `${v.lang} · ${v.localService ? "on this device" : "network"}`}
                         </span>
                       </span>
                       {active && <Check className="size-4 shrink-0 text-primary" />}
@@ -181,7 +242,7 @@ export function VoiceSettings() {
           </div>
         )}
 
-        {every.length > 0 && (
+        {!isElevenLabs && every.length > 0 && (
           <div>
             <button
               onClick={() => setShowAll((v) => !v)}
@@ -254,7 +315,9 @@ export function VoiceSettings() {
 
         {failed && (
           <p role="status" className="rounded-lg border border-destructive/35 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-            That voice failed to speak. Try picking a voice marked &ldquo;on this device&rdquo;.
+            {isElevenLabs
+              ? "ElevenLabs audio playback failed. Check your API key or quota in .env.local."
+              : "That voice failed to speak. Try picking a voice marked \u201Con this device\u201D."}
           </p>
         )}
       </CardContent>

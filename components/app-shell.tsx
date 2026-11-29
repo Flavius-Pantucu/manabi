@@ -58,6 +58,7 @@ import {
 import { useIsMobile } from "@/hooks/use-mobile";
 import { CommandMenu } from "@/components/command-menu";
 import { ManabiLogo } from "@/components/manabi-mark";
+import { LanguageFlag } from "@/components/language-flag";
 
 interface NavItem {
   href: string;
@@ -320,15 +321,7 @@ function SidebarBody({
                 className="w-full justify-between rounded-lg border border-border bg-card/60 px-2.5 text-sm font-medium text-foreground shadow-none hover:bg-accent data-[size=default]:h-9.5 dark:bg-card/60 dark:hover:bg-accent"
               >
                 <span className="flex items-center gap-2">
-                  <span aria-hidden="true">
-                    {language === "es"
-                      ? "🇪🇸"
-                      : language === "fr"
-                        ? "🇫🇷"
-                        : language === "it"
-                          ? "🇮🇹"
-                          : "🇯🇵"}
-                  </span>
+                  <LanguageFlag lang={language} />
                   <span>
                     {language === "es"
                       ? "Spanish"
@@ -342,19 +335,19 @@ function SidebarBody({
               </SelectTrigger>
               <SelectContent align="start">
                 <SelectItem value="es">
-                  <span aria-hidden="true">🇪🇸</span>
+                  <LanguageFlag lang="es" />
                   Spanish
                 </SelectItem>
                 <SelectItem value="fr">
-                  <span aria-hidden="true">🇫🇷</span>
+                  <LanguageFlag lang="fr" />
                   French
                 </SelectItem>
                 <SelectItem value="it">
-                  <span aria-hidden="true">🇮🇹</span>
+                  <LanguageFlag lang="it" />
                   Italian
                 </SelectItem>
                 <SelectItem value="ja">
-                  <span aria-hidden="true">🇯🇵</span>
+                  <LanguageFlag lang="ja" />
                   Japanese
                 </SelectItem>
               </SelectContent>
@@ -508,33 +501,25 @@ function LanguageSelect({ align = "end" }: { align?: "start" | "end" }) {
     >
       <SelectTrigger
         aria-label="Select learning language"
-        className="w-auto gap-1 border-0 bg-transparent px-2 py-0 shadow-none ring-0 hover:bg-accent focus-visible:ring-0 data-[size=default]:h-10 dark:bg-transparent dark:hover:bg-accent"
+        className="w-auto gap-1.5 border-0 bg-transparent px-2 py-0 shadow-none ring-0 hover:bg-accent focus-visible:ring-0 data-[size=default]:h-10 dark:bg-transparent dark:hover:bg-accent"
       >
-        <span className="text-lg leading-none" aria-hidden="true">
-          {language === "es"
-            ? "🇪🇸"
-            : language === "fr"
-              ? "🇫🇷"
-              : language === "it"
-                ? "🇮🇹"
-                : "🇯🇵"}
-        </span>
+        <LanguageFlag lang={language} />
       </SelectTrigger>
       <SelectContent align={align}>
         <SelectItem value="es">
-          <span aria-hidden="true">🇪🇸</span>
+          <LanguageFlag lang="es" />
           Spanish
         </SelectItem>
         <SelectItem value="fr">
-          <span aria-hidden="true">🇫🇷</span>
+          <LanguageFlag lang="fr" />
           French
         </SelectItem>
         <SelectItem value="it">
-          <span aria-hidden="true">🇮🇹</span>
+          <LanguageFlag lang="it" />
           Italian
         </SelectItem>
         <SelectItem value="ja">
-          <span aria-hidden="true">🇯🇵</span>
+          <LanguageFlag lang="ja" />
           Japanese
         </SelectItem>
       </SelectContent>
@@ -688,14 +673,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           isSidebarCollapsed ? "md:pl-0" : "md:pl-64",
         )}
       >
-        {/* Top Navbar Header — always on mobile, and on desktop when sidebar is collapsed */}
+        {/* Top Navbar Header — visible on both mobile and desktop */}
         <header
-          className={cn(
-            "safe-top [--safe-top-pad:0.5rem] sticky top-0 z-30 flex items-center justify-between border-b glass-panel px-3 pb-2 md:px-6 md:py-2",
-            !isSidebarCollapsed && "md:hidden",
-          )}
+          className="safe-top [--safe-top-pad:0.5rem] sticky top-0 z-30 flex items-center justify-between border-b glass-panel px-3 pb-2 md:px-6 md:py-2"
         >
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-2">
             <SheetTrigger asChild>
               <button
                 className="flex size-10 items-center justify-center rounded-xl text-foreground transition-colors duration-(--dur-1) hover:bg-accent hover:text-accent-foreground md:hidden"
@@ -714,6 +696,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <PanelLeftOpen className="size-5" />
               </button>
             )}
+
+            <span className="hidden text-xs font-medium text-muted-foreground md:inline">
+              {language === "ja" ? "JLPT N5–N1" : "CEFR A1–C1"}
+            </span>
           </div>
 
           <Link
