@@ -74,10 +74,8 @@ interface NavGroup {
 
 const navGroups: NavGroup[] = [
   {
-    title: "Overview",
     title: "Learn",
     items: [
-      { href: "/", label: "Dashboard", icon: LayoutDashboard },
       { href: "/", label: "Home Path", icon: LayoutDashboard },
       { href: "/lesson", label: "Lessons", icon: Compass },
       { href: "/review", label: "Review", icon: Repeat },
@@ -85,7 +83,6 @@ const navGroups: NavGroup[] = [
     ],
   },
   {
-    title: "Study",
     title: "Practice",
     items: [
       { href: "/reading", label: "Reading", icon: FileText },
@@ -99,17 +96,9 @@ const navGroups: NavGroup[] = [
       { href: "/vocabulary", label: "Vocabulary", icon: BookText },
       { href: "/grammar", label: "Grammar", icon: BookOpen },
       { href: "/verbs", label: "Verbs", icon: Languages },
-      { href: "/reading", label: "Reading", icon: FileText },
       { href: "/phrases", label: "Phrasebook", icon: MessageSquareQuote },
       { href: "/kana", label: "Kana", icon: Shapes, jaOnly: true },
       { href: "/kanji", label: "Kanji", icon: PenLine, jaOnly: true },
-    ],
-  },
-  {
-    title: "Practice",
-    items: [
-      { href: "/quiz", label: "Quiz", icon: HelpCircle },
-      { href: "/listening", label: "Listening", icon: Headphones },
       { href: "/decks", label: "Custom Decks", icon: Layers },
       { href: "/admin", label: "Admin", icon: ShieldCheck, adminOnly: true },
     ],
@@ -125,11 +114,9 @@ interface QuickNavItem {
 }
 
 const quickNavItems: QuickNavItem[] = [
-  { href: "/", label: "Home", icon: LayoutDashboard },
   { href: "/", label: "Path", icon: LayoutDashboard },
   { href: "/lesson", label: "Lessons", icon: Compass },
   { href: "/review", label: "Review", icon: Repeat },
-  { href: "/kana", label: "Kana", icon: Shapes, jaOnly: true },
   { href: "/vocabulary", label: "Vocab", icon: BookText },
   { href: "/quiz", label: "Quiz", icon: HelpCircle },
   { href: "/admin", label: "Admin", icon: ShieldCheck, adminOnly: true },
@@ -305,8 +292,6 @@ function SidebarBody({
   const { theme, setTheme } = useTheme();
   const { user, isLoading } = useAuth();
   const { language, setLanguage } = useLanguage();
-  const { showFurigana, autoPlayAudio, toggleFurigana, toggleAutoPlay } =
-    useLearning();
   const {
     showFurigana,
     autoPlayAudio,
