@@ -12,7 +12,7 @@
  * Anything non-GET or cross-origin is passed straight through.
  */
 
-const VERSION = "manabi-v6";
+const VERSION = "manabi-v7";
 const SHELL = `${VERSION}-shell`;
 const ASSETS = `${VERSION}-assets`;
 

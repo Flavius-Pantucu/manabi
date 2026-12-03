@@ -318,7 +318,7 @@ function SidebarBody({
             >
               <SelectTrigger
                 aria-label="Select learning language"
-                className="w-full justify-between rounded-lg border border-border bg-card/60 px-2.5 text-sm font-medium text-foreground shadow-none hover:bg-accent data-[size=default]:h-9.5 dark:bg-card/60 dark:hover:bg-accent"
+                className="w-full justify-between rounded-lg border-0 bg-card/60 px-2.5 text-sm font-medium text-foreground shadow-none hover:bg-accent data-[size=default]:h-9.5 dark:bg-card/60 dark:hover:bg-accent"
               >
                 <span className="flex items-center gap-2">
                   <LanguageFlag lang={language} />
