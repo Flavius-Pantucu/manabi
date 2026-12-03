@@ -17,7 +17,7 @@ export function LanguageFlag({
     <span
       aria-hidden="true"
       className={cn(
-        "inline-flex shrink-0 overflow-hidden rounded-[3px] ring-1 ring-black/15 dark:ring-white/20",
+        "inline-flex shrink-0 overflow-hidden rounded-[3px]",
         className,
       )}
     >
