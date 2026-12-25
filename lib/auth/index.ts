@@ -161,7 +161,7 @@ export const auth = betterAuth({
     customRules: {
       // Sign-in and reset are the endpoints worth guessing at.
       "/sign-in/email": { window: 60, max: 8 },
-      "/forget-password": { window: 60 * 15, max: 5 },
+      "/request-password-reset": { window: 60 * 15, max: 5 },
       "/reset-password": { window: 60 * 15, max: 5 },
     },
   },
