@@ -63,11 +63,12 @@ function useConsent(): Consent | undefined {
 function withdraw() {
   // Stop the loaded gtag from writing its cookies again before the reload.
   (window as unknown as Record<string, boolean>)[`ga-disable-${GA_ID}`] = true;
-  for (const c of document.cookie.split(";")) {
-    const name = c.split("=")[0].trim();
-    if (name === "_ga" || name.startsWith("_ga_")) {
-      document.cookie = `${name}=; Max-Age=0; path=/; domain=${location.hostname}`;
-      document.cookie = `${name}=; Max-Age=0; path=/`;
+  // GA sets its cookies on the parent domain. A cookie is only removed by naming
+  // the domain it was set on, so try each one.
+  const parent = location.hostname.split(".").slice(-2).join(".");
+  for (const name of ["_ga", `_ga_${GA_ID?.replace(/^G-/, "")}`]) {
+    for (const domain of ["", `; domain=${location.hostname}`, `; domain=${parent}`]) {
+      document.cookie = `${name}=; Max-Age=0; path=/${domain}`;
     }
   }
   write("denied");
@@ -84,9 +85,8 @@ export function Analytics() {
   if (consent === "granted") {
     return (
       <>
-        {/* cookie_domain: the default is the parent domain, shared with other apps. */}
         <Script id="ga-init">
-          {`window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());gtag('config','${GA_ID}',{cookie_domain:location.hostname});`}
+          {`window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());gtag('config','${GA_ID}');`}
         </Script>
         <Script src={`https://www.googletagmanager.com/gtag/js?id=${GA_ID}`} />
       </>
