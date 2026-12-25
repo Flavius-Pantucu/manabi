@@ -7,6 +7,7 @@
  * response body.
  */
 
+import * as Sentry from "@sentry/nextjs";
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
 
@@ -66,6 +67,8 @@ export function route<A extends unknown[]>(
       }
       // Never leak the message: it may carry a connection string or a query.
       console.error("unhandled route error", err);
+      // Caught here, so Next's onRequestError never sees it.
+      Sentry.captureException(err);
       return NextResponse.json(
         { error: "internal", message: "Something went wrong." },
         { status: 500 },

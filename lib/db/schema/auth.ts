@@ -57,12 +57,11 @@ export const account = pgTable(
   {
     id: text("id").primaryKey(),
     /**
-     * Who vouched for this identity. Better Auth 1.7 scopes an account by
-     * (issuer, accountId) rather than by accountId alone, so that the same
-     * subject id handed out by two different providers cannot collide. For
-     * email/password it is the app's own base URL.
+     * Unused. Better Auth 1.7.0 to 1.7.2 required it, 1.7.3 went back to
+     * identifying an account by (providerId, accountId). Nullable rather than
+     * dropped so a deployment still on 1.7.2 keeps working against this schema.
      */
-    issuer: text("issuer").notNull(),
+    issuer: text("issuer"),
     accountId: text("account_id").notNull(),
     providerId: text("provider_id").notNull(),
     userId: text("user_id")
@@ -80,7 +79,7 @@ export const account = pgTable(
   },
   (t) => [
     index("account_user_idx").on(t.userId),
-    uniqueIndex("account_issuer_account_uq").on(t.issuer, t.accountId),
+    uniqueIndex("account_provider_account_uq").on(t.providerId, t.accountId),
   ],
 );
 

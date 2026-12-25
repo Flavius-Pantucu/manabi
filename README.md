@@ -112,6 +112,22 @@ pair in `app/globals.css` is verified against WCAG 2.1 AA — text ≥ 4.5:1, UI
 boundaries and focus rings ≥ 3:1 — and the ratios are noted inline beside the
 tokens.
 
+## 🚢 Deploy
+
+| Environment | Branch | URL | Database |
+|---|---|---|---|
+| dev | your laptop, `pnpm dev` | <http://localhost:3000> | `pg-dev`, over the tailnet |
+| staging | `accept` | <https://manabi-staging.zorilla-gacrux.ts.net> (tailnet only) | `pg-staging` |
+| production | `main` | <https://manabi.flaviuspantucu.com> | `pg-prod` |
+
+After the checks pass, `ci.yml` calls `build.yml`, which pushes the image to GHCR
+and writes its tag into the infra repo; Argo CD rolls it out. A PreSync job runs
+`scripts/db-migrate.ts` from the same image first. Runtime variables come from the
+`manabi-env` secret in each namespace (`.env.example` lists them).
+
+Production runs one replica: auth rate limits and the audio cache live in
+process memory.
+
 ## 🔮 Roadmap
 
 - Backend accounts so progress syncs across devices.

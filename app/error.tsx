@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import * as Sentry from "@sentry/nextjs";
 import { RotateCcw } from "lucide-react";
 
 export default function Error({
@@ -12,6 +13,8 @@ export default function Error({
 }) {
   useEffect(() => {
     console.error("Application error:", error);
+    // An error boundary hides the error from the SDK's global handlers.
+    Sentry.captureException(error);
   }, [error]);
 
   return (

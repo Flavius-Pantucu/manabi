@@ -38,6 +38,7 @@ import type { LucideIcon } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { useLearning } from "@/lib/learning-context";
 import { useLanguage, type Language } from "@/lib/language-context";
+import { AnalyticsSwitch } from "@/components/analytics";
 import { AuthDialog, useAuthDialog } from "@/components/auth-dialog";
 import { createContext, useContext } from "react";
 import { Switch } from "@/components/ui/switch";
@@ -477,6 +478,14 @@ function SidebarBody({
               onCheckedChange={(checked) => setTheme(checked ? "dark" : "light")}
             />
           </div>
+          <AnalyticsSwitch />
+          <Link
+            href="/privacy"
+            onClick={onNavigate}
+            className="self-start text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+          >
+            Privacy policy
+          </Link>
         </div>
 
         <div className="border-t border-border pt-3">

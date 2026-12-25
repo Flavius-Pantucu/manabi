@@ -31,21 +31,8 @@ export const auth = betterAuth({
     const origins = new Set<string>();
     const base = serverBaseUrl();
     if (base) origins.add(base);
-    if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
-      origins.add(`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`);
-    }
-    if (process.env.VERCEL_BRANCH_URL) {
-      origins.add(`https://${process.env.VERCEL_BRANCH_URL}`);
-    }
-    if (process.env.VERCEL_URL) {
-      origins.add(`https://${process.env.VERCEL_URL}`);
-    }
     const origin = request?.headers.get("origin");
-    if (
-      origin &&
-      (/^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(origin) ||
-        /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin))
-    ) {
+    if (origin && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) {
       origins.add(origin);
     }
     return [...origins];
@@ -200,6 +187,17 @@ export const auth = betterAuth({
 
   advanced: {
     cookiePrefix: "manabi",
+    /**
+     * Rate limits are per client IP. Behind the Cloudflare Tunnel that is
+     * `cf-connecting-ip`, named by TRUSTED_IP_HEADER; set it only where a proxy
+     * overwrites the header, or clients can forge it. Unresolvable IPs all
+     * share one bucket.
+     */
+    ipAddress: {
+      ipAddressHeaders: [process.env.TRUSTED_IP_HEADER, "x-forwarded-for"].filter(
+        (h): h is string => Boolean(h),
+      ),
+    },
     useSecureCookies: process.env.NODE_ENV === "production",
   },
 

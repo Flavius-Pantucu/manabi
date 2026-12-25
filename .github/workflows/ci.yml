@@ -1,0 +1,43 @@
+name: CI
+# feature branches -> develop (checks only) -> accept (staging) -> main (production).
+on:
+  push:
+    branches: [develop, accept, main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # A newer push supersedes running checks; deploying branches are never cancelled.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/accept' && github.ref != 'refs/heads/main' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec tsc --noEmit
+      - run: pnpm audit --prod --audit-level=high
+      - run: pnpm build
+        env:
+          DATABASE_URL: postgresql://build:build@127.0.0.1:1/build
+          BETTER_AUTH_SECRET: build-time-placeholder-not-a-real-secret
+
+  deploy:
+    needs: build
+    if: github.event_name == 'push' && (github.ref_name == 'accept' || github.ref_name == 'main')
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/build.yml
+    with:
+      environment: ${{ github.ref_name == 'main' && 'production' || 'staging' }}
+    secrets: inherit

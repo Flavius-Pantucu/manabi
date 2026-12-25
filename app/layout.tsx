@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Inter, Noto_Sans_JP, Shippori_Mincho } from "next/font/google";
-import { Analytics } from "@vercel/analytics/next";
 import { ThemeProvider } from "@/components/theme-provider";
+import { Analytics } from "@/components/analytics";
 import { AppShell } from "@/components/app-shell";
 import { LearningProvider } from "@/lib/learning-context";
 import { LanguageProvider } from "@/lib/language-context";
@@ -29,9 +29,7 @@ const _shippori = Shippori_Mincho({
 
 const rawAppUrl =
   process.env.NEXT_PUBLIC_APP_URL ??
-  process.env.VERCEL_PROJECT_PRODUCTION_URL ??
-  process.env.VERCEL_URL ??
-  "https://manabi.app";
+  "https://manabi.flaviuspantucu.com";
 const appUrl = rawAppUrl.startsWith("http")
   ? rawAppUrl
   : `https://${rawAppUrl}`;

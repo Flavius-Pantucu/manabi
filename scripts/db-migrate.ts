@@ -6,8 +6,8 @@
  * shell. This exits non-zero on failure and says nothing on success beyond
  * what ran.
  *
- * Runs as `vercel-build`'s first step, so a schema this code cannot work with
- * fails the build rather than the deploy.
+ * On the cluster it runs as an Argo CD PreSync job, so a failed migration stops
+ * the rollout and the old version keeps serving.
  */
 
 import { config } from "dotenv";
@@ -15,7 +15,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
 
-// Absent on Vercel, where the platform injects real environment variables;
+// Absent on the cluster, where the environment comes from a secret;
 // dotenv treats a missing file as a no-op, so this is safe either way.
 config({ path: ".env.local" });
 config({ path: ".env" });

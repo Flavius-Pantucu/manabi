@@ -8,6 +8,13 @@
       "when": 1788536528721,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798223098339,
+      "tag": "0001_account_issuer_optional",
+      "breakpoints": true
     }
   ]
 }

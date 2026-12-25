@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ApiError, readJson, route } from "@/lib/api/respond";
+import { requireUser } from "@/lib/auth/guard";
 import {
   ELEVENLABS_BASE_URL,
   getDefaultVoiceId,
@@ -41,6 +42,9 @@ function setCachedAudio(key: string, buf: ArrayBuffer) {
 }
 
 export const POST = route(async (req: Request) => {
+  // Every miss spends ElevenLabs credits. Signed-out clients get the browser voice.
+  await requireUser();
+
   const apiKey = getElevenLabsApiKey();
   if (!apiKey) {
     throw new ApiError(
@@ -64,7 +68,7 @@ export const POST = route(async (req: Request) => {
       status: 200,
       headers: {
         "Content-Type": "audio/mpeg",
-        "Cache-Control": "public, max-age=86400",
+        "Cache-Control": "private, max-age=86400",
         "X-TTS-Cache": "HIT",
       },
     });
@@ -106,7 +110,7 @@ export const POST = route(async (req: Request) => {
     status: 200,
     headers: {
       "Content-Type": "audio/mpeg",
-      "Cache-Control": "public, max-age=86400",
+      "Cache-Control": "private, max-age=86400",
       "X-TTS-Cache": "MISS",
     },
   });

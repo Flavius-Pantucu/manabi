@@ -3,11 +3,8 @@
  * anything `new URL()` rejects, which takes the whole client bundle down with
  * it rather than degrading.
  *
- * The trap is that every host variable Vercel injects — `VERCEL_URL`,
- * `NEXT_PUBLIC_VERCEL_URL`, `VERCEL_BRANCH_URL` — is a bare hostname with no
- * scheme, so copying one into `NEXT_PUBLIC_APP_URL` produces a value that
- * looks right and parses as nothing. That is what threw
- * `Invalid base URL: manabi-preview.vercel.app` on the preview deployment.
+ * The trap is a bare hostname with no scheme in `NEXT_PUBLIC_APP_URL`: it
+ * looks right and parses as nothing.
  */
 function absolute(value: string | undefined): string | undefined {
   const trimmed = value?.trim().replace(/\/+$/, "");
@@ -28,15 +25,14 @@ function absolute(value: string | undefined): string | undefined {
 export function serverBaseUrl(): string | undefined {
   return (
     absolute(process.env.BETTER_AUTH_URL) ??
-    absolute(process.env.NEXT_PUBLIC_APP_URL) ??
-    absolute(process.env.VERCEL_URL)
+    absolute(process.env.NEXT_PUBLIC_APP_URL)
   );
 }
 
 /**
  * The browser's base URL. Returning `undefined` is a valid answer and not a
  * failure: Better Auth falls back to `window.location.origin`, which is the
- * right origin on a preview deployment whose hostname nobody configured.
+ * right origin on a host nobody configured.
  *
  * Each variable is read as a full static expression — Next inlines
  * `NEXT_PUBLIC_*` by literal match, so destructuring or indexing `process.env`
@@ -46,8 +42,5 @@ export function clientBaseUrl(): string | undefined {
   if (typeof window !== "undefined") {
     return window.location.origin;
   }
-  return (
-    absolute(process.env.NEXT_PUBLIC_APP_URL) ??
-    absolute(process.env.NEXT_PUBLIC_VERCEL_URL)
-  );
+  return absolute(process.env.NEXT_PUBLIC_APP_URL);
 }
