@@ -45,7 +45,12 @@ interface AuthContextValue {
   user: User | null;
   isLoading: boolean;
   login: (email: string, password: string) => Promise<void>;
-  register: (name: string, email: string, password: string) => Promise<void>;
+  register: (
+    name: string,
+    email: string,
+    password: string,
+    headers?: Record<string, string>,
+  ) => Promise<void>;
   logout: () => Promise<void>;
   updateUser: (
     updates: Partial<Pick<User, "name" | "avatarUrl">>,
@@ -53,7 +58,8 @@ interface AuthContextValue {
   /** Changing an address re-verifies it, so this is not part of updateUser. */
   changeEmail: (email: string) => Promise<void>;
   /** Send the reset link. Resolves the same way whether the address exists. */
-  requestPasswordReset: (email: string) => Promise<void>;
+  /** False when the bot check refused the request. */
+  requestPasswordReset: (email: string, headers?: Record<string, string>) => Promise<boolean>;
   resetPassword: (token: string, password: string) => Promise<void>;
   changePassword: (current: string, next: string) => Promise<void>;
   refresh: () => void;
@@ -110,8 +116,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const register = useCallback(
-    async (name: string, email: string, password: string) => {
-      unwrap(await authClient.signUp.email({ name, email, password }));
+    async (name: string, email: string, password: string, headers?: Record<string, string>) => {
+      unwrap(await authClient.signUp.email({ name, email, password, fetchOptions: { headers } }));
       refetch();
     },
     [refetch],
@@ -147,14 +153,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [refetch],
   );
 
-  const requestPasswordReset = useCallback(async (email: string) => {
+  const requestPasswordReset = useCallback(async (email: string, headers?: Record<string, string>) => {
     // Never surfaces whether the address is registered: the response is
     // identical either way, which is the only way this form does not double
     // as an account-enumeration oracle.
-    await authClient.requestPasswordReset({
+    const { error } = await authClient.requestPasswordReset({
       email,
       redirectTo: "/reset-password",
+      fetchOptions: { headers },
     });
+    // A failed bot check says nothing about the address, so the form may show it.
+    return !["VERIFICATION_FAILED", "MISSING_RESPONSE", "UNKNOWN_ERROR"].includes(error?.code ?? "");
   }, []);
 
   const resetPassword = useCallback(async (token: string, password: string) => {

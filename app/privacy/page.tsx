@@ -21,7 +21,7 @@ export default function PrivacyPage() {
       <p>
         Resend delivers our emails, such as password resets. When you are signed in and play audio,
         the word or sentence is sent to ElevenLabs to create the speech. Errors in the app are
-        reported to our own server. Traffic to this site passes through Cloudflare. We do not sell
+        reported to our own server. Traffic to this site passes through Cloudflare, which also checks the sign-up and password-reset forms for bots (Turnstile). We do not sell
         your data.
       </p>
       <h2 className="pt-2 text-lg font-semibold">Analytics</h2>

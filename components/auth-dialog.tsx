@@ -19,6 +19,7 @@ import { Label } from "@/components/ui/label";
 import { useAuth } from "@/lib/auth-context";
 import { cn } from "@/lib/utils";
 import { ManabiMark } from "@/components/manabi-mark";
+import { useTurnstile } from "@/components/turnstile";
 
 // ─── Schemas ─────────────────────────────────────────────────────────────────
 
@@ -257,16 +258,22 @@ type ForgotValues = z.infer<typeof forgotSchema>;
  */
 function ForgotPasswordForm({ onBack }: { onBack: () => void }) {
   const { requestPasswordReset } = useAuth();
+  const turnstile = useTurnstile();
   const [sent, setSent] = useState<string | null>(null);
   const {
     register,
     handleSubmit,
     formState: { errors, isSubmitting },
+    setError,
   } = useForm<ForgotValues>({ resolver: zodResolver(forgotSchema) });
 
   const onSubmit = async (data: ForgotValues) => {
     try {
-      await requestPasswordReset(data.email);
+      if (!(await requestPasswordReset(data.email, turnstile.headers))) {
+        turnstile.reset();
+        setError("root", { message: "The bot check failed. Try again." });
+        return;
+      }
     } catch {
       // Swallowed on purpose — see the note above.
     }
@@ -310,11 +317,14 @@ function ForgotPasswordForm({ onBack }: { onBack: () => void }) {
         )}
       </Field>
 
+      {turnstile.widget}
+      <FormError message={errors.root?.message} />
+
       <Button
         type="submit"
         size="lg"
         className="w-full"
-        disabled={isSubmitting}
+        disabled={isSubmitting || !turnstile.ready}
         aria-busy={isSubmitting}
       >
         {isSubmitting ? (
@@ -342,6 +352,7 @@ function ForgotPasswordForm({ onBack }: { onBack: () => void }) {
 
 function RegisterForm({ onSuccess }: { onSuccess: () => void }) {
   const { register: registerUser } = useAuth();
+  const turnstile = useTurnstile();
   const {
     register,
     handleSubmit,
@@ -351,9 +362,10 @@ function RegisterForm({ onSuccess }: { onSuccess: () => void }) {
 
   const onSubmit = async (data: RegisterValues) => {
     try {
-      await registerUser(data.name, data.email, data.password);
+      await registerUser(data.name, data.email, data.password, turnstile.headers);
       onSuccess();
     } catch (err) {
+      turnstile.reset();
       const message = err instanceof Error ? err.message : "";
       // "Already registered" is the one failure the learner can act on, and it
       // belongs on the field it is about rather than in a banner at the bottom.
@@ -425,13 +437,14 @@ function RegisterForm({ onSuccess }: { onSuccess: () => void }) {
         )}
       </Field>
 
+      {turnstile.widget}
       <FormError message={errors.root?.message} />
 
       <Button
         type="submit"
         size="lg"
         className="w-full"
-        disabled={isSubmitting}
+        disabled={isSubmitting || !turnstile.ready}
         aria-busy={isSubmitting}
       >
         {isSubmitting ? (
